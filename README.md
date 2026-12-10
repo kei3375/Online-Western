@@ -1,0 +1,241 @@
+# Online Western
+
+# Project created by myself, gameplay choices are strictly mine, but technical realisation done almost exclusively with Claude Code to see how well it works as a tool.
+
+
+A browser shooter with a first- or third-person view, set in a Wild West town, with online multiplayer.
+
+- Characters: "Joe" (Cowboy) and "Erika" (Cowgirl) from Mixamo, with animations.
+- Weapon: a revolver with firing and reloading animations.
+- Hit system that depends on where the bullet lands.
+- Almost all sounds are synthesized in the browser; the only audio file is the honor-loss sound.
+
+**Live version:** http://144.24.174.135 (port 80)
+
+---
+
+## Controls
+
+| Key | Action |
+|---|---|
+| `W` `A` `S` `D` | move |
+| mouse | look around |
+| `Shift` | sprint (forward, sideways, diagonally; not backwards) |
+| `Space` | jump |
+| `C` / left `Ctrl` | crouch |
+| `Tab` | draw / holster the revolver |
+| hold **right mouse button** | aim |
+| **left mouse button** | shoot (the first click draws the gun) |
+| `R` | reload (6 rounds) |
+| `V` | switch between 1st and 3rd person view |
+| `E` | search a body, pick up a money pouch or the eagle, trade with the merchant, give money to another player |
+| `Q` | satchel (inventory); `Q` or `Esc` closes the satchel, the merchant window and the pause menu |
+| `Esc` | pause (there you can change your name and character, or click **Die and start over** to die and start again); `Esc` again (or `Q`) returns to the game. `Esc` in the satchel or at the merchant closes the window and goes straight back to the game, without pausing. If the browser doesn't give the mouse back right away, "Click to look around" appears in the middle: one click restores looking around |
+
+On the start screen you choose a character: **Cowboy** (Joe) or **Cowgirl** (Erika). Other players see the character you chose, and you can change it in the pause menu (`Esc`). Then you enter your name. A random western name is filled in (Tex, Butch, Rusty…, or for Cowgirl: Annie, Belle, Calamity…), which you can accept or change; 16 characters at most. The **Ride in** button unlocks only once all models have loaded.
+
+---
+
+Every player spawns (also after death) at a random spot in town: in the open, away from buildings and other players, facing the centre.
+
+## Eagle
+
+An eagle circles high above the town and can be shot down.
+- When hit, it tumbles down and stays on the ground; everyone gets a message, e.g. "Tex shot down the eagle".
+- All players see the eagle in the same place in the sky, and a downed eagle falls the same way for everyone and lands at the same spot.
+- After 25–60 s a new eagle appears over the town (for everyone at the same moment).
+
+## Money, satchel and leaderboard
+
+Everything below is run by the game server (`town.js`), so it works only with `node server.js`, not with a plain file server.
+
+- **Money:** everyone starts with $0. Whoever dies leaves all their cash by the body; the killer (or anyone) takes it with `E`. When a player rejoins or leaves, the money stays on the ground as a pouch for 5 minutes.
+- **Satchel (`Q`):** a 9×9 grid in RDR2 style, with your money at the top (money takes no space). Items of the same kind share one slot (e.g. several eagles). With a full satchel you can't pick up a new kind of item.
+- **Hats:** bought from the merchant: white ($15), red ($20), black ($25). Clicking one in the satchel puts it on; clicking again takes it off (back to the plain brown one). Other players see the colour.
+- **Eagle:** a downed eagle is picked up with `E` (one player only) and sold to the merchant for $8.
+- **Giving money:** `E` next to another living player (within about 2.5 m) opens the "Give money" window: quick amounts $1, $5, $10, $50, "All", or your own amount, then **Give** (or Enter). Both players get a message. The window closes by itself when the other player walks away or dies.
+- **"MOST WANTED" leaderboard** on the left: most kills (players and NPCs), then most money. The data lives only in server memory: a server restart clears it.
+
+## NPCs
+
+NPC bodies use the same hit rules as players (head, heart, thigh, arm…).
+
+- **7 townsfolk:** walk around town, have names from `man-names.txt` / `women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. Killing a townsperson plays the honor-loss sound; after 10–15 s a new one appears in town.
+- **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles, sells hats. After death (carries nothing) a new one arrives after 10–15 s.
+- **Bandits:** three, roaming outside town; a bounty ($10–100) and a name above the head, black hat. 9 in 10 are men. Now and then they raid someone in town (a player or a townsperson); a player outside town is attacked much more often. They aim quite well: up close they hit about 80% of the time, from afar less often (40% at least). For killing a bandit the bounty goes straight to your money, and $2–50 more is left by the body to take. A killed bandit never comes back: after 10–20 s a brand-new one appears (new name, character and bounty), and the server never reuses the names of killed bandits.
+- **Extreme bandits (the gang):** six, far from town (150–280 m from the centre). Bounty from $1 to $500, $2–50 by the body. They stick together: when walking they usually head towards the rest of the gang, and a new one usually appears next to the others. They don't raid the town, but they shoot at a player who comes within about 45 m. Whoever shoots one (even killing it with one shot) has the rest of the gang nearby (about 60 m) on their back. They don't chase a player back towards town. They don't respawn one by one, only as a whole gang: when the gang is beaten, six brand-new ones appear 30–60 s later at a new camp (at least 120 m from players). The gang is beaten when all are dead, or 1–2 are left and either they ran more than 60 m from where the last one fell, or only two have been left for a minute; those survivors join the new gang, so there are always six.
+- **Bandit movement:** they run only for a reason: a straight path to someone more than 30 m away, or a fresh wound (last 6 s). Otherwise they walk (during a chase with the gun drawn). After a sharp turn they walk for a moment, and they go around a building on one chosen side. They shoot standing still within 18 m and move on only when the target goes more than 24 m away. After a raid they walk away calmly, unless they've been shot.
+- **Shooting towards a bandit:** when a player fires within about 30 m of a bandit (regular or gang), aiming his way (within about 25° or 3 m of the line of fire), the bandit starts shooting at that player, even if the shot missed.
+
+## Combat rules
+
+The game turns the hit point into a body part by picking the skeleton bone closest to the hit.
+
+| Hit | Effect |
+|---|---|
+| **Head** (also neck) | instant death |
+| **Heart** (whole chest) | bleeding out, death after a random 1–15 s; "HEART" under the crosshair |
+| **Belly** (torso below the ribs) | no sprint or jump for 5 s, light bleeding; "BODY" |
+| **Right arm** (gun arm) | no shooting or aiming for 5–10 s, light bleeding; "RIGHT ARM" sideways along the right edge |
+| **Left arm** | only light bleeding for 5–10 s; "LEFT ARM" sideways along the left edge |
+| **Thigh** | bleeding out, death after 15–60 s; until death no crouch, sprint or jump; "LEG" in the bottom corner on the side of the hit leg |
+| **Below the knee** | no crouch, sprint or jump for 10–20 s, light bleeding; "LEG" |
+
+**Bleeding out**
+- The screen turns red from the edges.
+- Several wounds add up their blood loss, so death comes sooner.
+- The timer keeps running when the browser tab is in the background.
+
+**Light bleeding**
+- Pulsing blood splatters on the screen.
+- Unrelated to bleeding out.
+
+**Labels and hits**
+- Labels disappear after 3 s.
+- A hit jerks the view; there is no red flash, because red means only bleeding out.
+
+**Death**
+- A black screen with a white "death" and a **Rejoin** button, which respawns the player at full health at a random spot in town.
+
+**Other players**
+- A killed player's body falls over and lies in the street.
+- Bullets pass through dead bodies and through hats.
+- Everyone gets a message, e.g. "You shot Tex dead".
+
+---
+
+## Multiplayer
+
+- Every player connects to the server over WebSocket at `/ws`. The server relays each player's messages to all the others.
+- Player state is sent 20 times a second: position, direction, animation, aiming, weapon, name, death.
+- Separate events are: shot (with the body part hit), reload, death and leaving the game.
+- When the connection drops, the game shows "reconnecting…" and retries every 2 s.
+- A page served without the game server, e.g. by `python -m http.server`, falls back to `BroadcastChannel`. Then only tabs of the same browser on one computer see each other.
+- In 1st person view, others see the character facing where the camera looks:
+  - when walking backwards the walk animation plays in reverse;
+  - when strafing the legs turn up to about 70°, and the torso turns towards the camera;
+  - the head tilts up and down with the camera.
+- In 3rd person view the character turns in the direction of movement, and faces the camera while aiming.
+
+---
+
+## Project structure
+
+```
+index.html          the whole game (Three.js 0.160 from the unpkg CDN): world, characters, animations,
+                    weapon, sounds, combat, networking
+server.js           Node server: serves index.html, assets.bin and the name lists, relays player messages (/ws)
+town.js             the server-run town: NPCs, money, satchels, loot, eagle, leaderboard
+man-names.txt       men's names (suggestions for players and NPC names)
+women-names.txt     women's names
+build-assets.js     packs the models and the sound into assets.bin
+assets.bin          packed models (generated, ~77 MB)
+package.json        dependency: ws
+npcs.txt            NPC specification
+combat_system.txt   combat system specification
+inventory.txt       satchel and shop specification
+todo.txt, ideas.txt task list and ideas
+```
+
+Not in the repository (kept only locally, see `.gitignore`):
+
+```
+models/             source models (licence forbids sharing them as files)
+  joe.fbx             Joe from Mixamo (with textures, ~53 MB)
+  erika.fbx           Erika from Mixamo (Cowgirl); Joe's animations are retargeted to her in code,
+                      and her quiver of arrows is cut out on load
+  anims/*.fbx         Mixamo animations (12 are used, see below)
+  revolver/           CC0 revolver (loafbrr, OpenGameArt): GLTF with embedded textures
+sounds/low.mp3      honor-loss sound (packed into assets.bin)
+backups/            .rar backups
+node_modules/       installed by npm install
+```
+
+Animations used: `breathing_idle`, `walking`, `standard_run`, `jump`, `crouch_idle`, `crouch_walk_forward`, `pistol_idle`, `pistol_walk`, `pistol_walk_backward`, `pistol_strafe` (left), `pistol_strafe_2` (right), `pistol_run`.
+
+### Model bundle (`assets.bin`)
+
+The server serves no model files, only a single bundle:
+- the files are joined, with a small JSON index at the start;
+- the whole thing is gzip-compressed and scrambled with an xorshift32 stream seeded by `BUNDLE_SEED`, stored in `index.html`;
+- the bundle is served only to the game's `fetch()` requests; opened directly in a browser tab it returns 404.
+
+This protects against simply downloading the files, not against a determined reverse engineer. Typical Unity or Unreal games are protected at about the same level.
+
+**After any change to the models or the animation list** (needs the local `models/` and `sounds/` folders):
+
+```powershell
+node build-assets.js
+```
+
+---
+
+## Running locally
+
+```powershell
+npm install
+```
+
+```powershell
+node server.js
+```
+
+The game then runs at http://localhost:8124 (set another port with the `PORT` variable). To test multiplayer, open several tabs or windows.
+
+The game also runs with `python -m http.server 8123`, but then multiplayer covers only tabs of the same browser.
+
+---
+
+## Server (VPS)
+
+- **Machine:** Oracle Cloud, Ubuntu 22.04, `ubuntu@144.24.174.135`, reached over SSH with a key.
+- **Game folder:** `/home/ubuntu/online-western`, a clone of this repository (plus `node_modules/ws`).
+- **Node.js:** v12 from the Ubuntu repository, so the server code must avoid `?.` and `??`.
+- **systemd service:** `online-western.service`
+  - runs as the `ubuntu` user, with permission to use port 80 (`CAP_NET_BIND_SERVICE`);
+  - starts at boot and restarts after a crash;
+  - the port is set by `Environment=PORT=80`.
+- **Old test server:** `testserver.service` (Python, page from `/root/test`) is **stopped and disabled**, but nothing was deleted. Restoring it first requires moving the game off port 80:
+  ```
+  sudo systemctl enable --now testserver.service
+  ```
+
+### Deploying changes
+
+1. After changing the models, run `node build-assets.js` first.
+2. Commit and push to GitHub.
+3. On the server:
+   ```
+   cd ~/online-western && git pull && sudo systemctl restart online-western
+   ```
+   A change to `index.html` or `assets.bin` alone works without the restart. If `package.json` changed, run `npm install` before restarting.
+4. Players with the game open must refresh the page. Browsers download `assets.bin` again only when the file has changed.
+
+Useful commands on the server:
+
+```
+systemctl status online-western
+journalctl -u online-western -n 50
+```
+
+---
+
+## Backups
+
+Local `.rar` backups of the whole project go into `backups/` (not in the repository):
+
+```powershell
+& "C:\Program Files\WinRAR\Rar.exe" a -r -m3 "-xbackups" "-xbackups\*" backups\backup_YYYY-MM-DD_HH-MM.rar *
+```
+
+Backups of the server folder are in `~/backups/` on the VPS.
+
+---
+
+## Licences and sources
+
+- **Characters and animations:** Mixamo (Adobe). They may be used in games, but the model and animation files themselves may not be shared, which is why only the scrambled `assets.bin` is published and served.
+- **Revolver:** CC0 (public domain), by loafbrr, OpenGameArt.
+- **Honor-loss sound** (`sounds/low.mp3`): third-party sound, not licensed by this project.
+- **The rest of the world** is built in code, and the other sounds are synthesized with Web Audio: buildings, terrain, cacti, barrels, tumbleweeds, the eagle, the sky.
+- **Libraries:** Three.js 0.160 (MIT, from the unpkg CDN) and `ws` (MIT).

@@ -1,0 +1,14 @@
+for now:
+
+open with i
+
+after killing any player or npc you can collect their money by walking up to them and pressing interact 'E' on their body
+
+
+small leaderboard that shows people with most kills, and money on the left side (leaderboard data is not important so if server restarts the leaderboard can as well)
+--
+on top it shows amount of money you have. money doesn't take up any space
+-
+- items are in a 9x9 grid aesthetically inspired by rdr2 (cannot pick up new items when inventory is full)
+- items stack (so many eagles occupy same spot in it)
+each hat that you can buy from merchant counts as different item, you can equip them from inventory

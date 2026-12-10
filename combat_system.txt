@@ -1,0 +1,38 @@
+combat system:
+
+when bleeding out, screen turns red (the red is coming from the edges of the screen), when bleeding out is completed entire screen turns black with white caption "death", and option to rejoin
+small bleeding effect does not have relation to bleeding out
+when two bleeding out effects are added, they are stacking up making it go faster
+
+
+after getting shot in the arm:
+- cannot shoot or aim for [from 5 to 10 chosen randomly] seconds
+- shows small bleeding effect that stops when the debuff ends
+- if it's left arm, the bleeding effect for 5-10s stays but no debuff
+- huge "left/right arm" written sideways depending on what arm was shot
+
+
+after getting shot around heart (anywhere around ribcage):
+- starts quickly bleeding out, takes randomly from 1s to 15s to die
+- huge "heart" written in the middle of the screen below crosshair
+
+after getting shot in the torso (but not around ribcage):
+- cannot run, jump for 5 seconds
+- shows small bleeding effect that stops when the debuff ends
+- huge "body" written in the same place as "heart" would be
+
+after getting shot in a leg above knee:
+- starts quickly bleeding out, takes randomly from 15s to 60s to die
+- cannot crouch, sprint or jump
+- huge "leg" written on the bottom left/right of the screen, depending which leg was shot
+
+after getting shot in a leg below knee:
+- cannot crouch, spring or jump for [from 10 to 20 chosen randomly] seconds
+- shows small bleeding effect that stops when the debuff ends
+- huge "leg" written on the bottom left/right of the screen, depending which leg was shot
+
+
+after getting shot in the head:
+- immediately dies
+
+when something is written on the screen (not counting death) it disappears after 3s

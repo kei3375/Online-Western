@@ -1,0 +1,689 @@
+// The town the server runs for everyone: NPCs (townsfolk, the merchant, three bandits, a gang of six extreme bandits), their combat,
+// and each player's money, kills and satchel (inventory), loot on bodies, the eagle pickup and the
+// leaderboard. Players' own movement and shooting stay in their browsers; the server only hears about it.
+// Written for Node 12 (no ?. or ??).
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const TICK = 0.1;                     // s between NPC updates (sent to players 10x a second)
+const TOWN_R = 45;                    // flat ground around town; beyond it the dunes start
+const SLOTS = 81;                     // 9x9 satchel
+const HATS = { hat_white: 15, hat_red: 20, hat_black: 25 };   // merchant's prices
+const EAGLE_PRICE = 8;
+const NPC_COUNT = 7, BANDIT_COUNT = 3, GANG_COUNT = 6
+const GANG_MIN = 150, GANG_MAX = 280;   // the extreme bandits' country, far out in the desert;
+
+// Walls of the town (x0, x1, z0, z1, top), taken from the game's own collision boxes.
+// Tall ones block walking and bullets; the low porches (top 0.3) can be walked onto.
+const BOXES = [
+  [-15.5, -6.5, -3.5, 7.5, 7], [-6.51, -6.25, -3.6, 7.6, 8.8], [-6.24, -3.64, -3.7, 7.7, 0.3],      // saloon
+  [7, 14, 5.5, 14.5, 4.4], [6.75, 7.01, 5.4, 14.6, 6.2], [4.14, 6.74, 5.3, 14.7, 0.3],             // general store
+  [-12.75, -6.25, -21.75, -14.25, 4.2], [-6.26, -6, -21.85, -14.15, 6], [-5.99, -3.39, -21.95, -14.05, 0.3], // sheriff
+  [-3.68, -2.92, 8.12, 8.88, 1], [-3.98, -3.22, 9.02, 9.78, 1], [3.22, 3.98, 1.82, 2.58, 1],       // barrels
+  [50.67, 51.39, -26.32, -25.6, 50], [14.53, 15.33, 48.22, 49.03, 50], [26.78, 27.47, 38.16, 38.85, 50], // cacti
+  [-32.87, -32.11, -13.53, -12.77, 50], [33.74, 34.42, 11.55, 12.23, 50],
+];
+const WALLS = BOXES.filter(b => b[4] > 0.5);
+const PORCHES = BOXES.filter(b => b[4] <= 0.5);
+const STORE_SPOT = { x: 5.3, z: 10 };        // on the general store's porch, by the door
+const STORE_FRONT = { x: 2.2, z: 10 };       // in the street just in front of it
+
+function terrainHeight(x, z) {               // same formula as the game
+  const r = Math.hypot(x, z);
+  const t = Math.min(1, Math.max(0, (r - TOWN_R) / 60));
+  const blend = t * t * (3 - 2 * t);
+  const dunes =
+    Math.sin(x * 0.018 + 0.7) * Math.sin(z * 0.022) * 7 +
+    Math.sin(x * 0.047 + z * 0.031) * 2.5 +
+    Math.cos(z * 0.061 - x * 0.013) * 1.2;
+  return blend * (dunes + 3);
+}
+function groundAt(x, z) {
+  for (const b of PORCHES) if (x > b[0] && x < b[1] && z > b[2] && z < b[3]) return b[4];
+  return terrainHeight(x, z);
+}
+// A new eagle turns up 25-60 s after the shot; same formula as the game, so everyone agrees
+const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 2654435761) >>> 0) % 35001;
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = list => list[Math.floor(Math.random() * list.length)];
+const now = () => Date.now() / 1000;
+const r3 = v => Math.round(v * 1000) / 1000;
+
+// Does the straight line a->b cross any of the boxes (grown by `pad`)?
+function blocked(ax, az, bx, bz, boxes, pad) {
+  for (const b of boxes) {
+    const x0 = b[0] - pad, x1 = b[1] + pad, z0 = b[2] - pad, z1 = b[3] + pad;
+    let t0 = 0, t1 = 1;
+    const dx = bx - ax, dz = bz - az;
+    const clip = (p, q) => {               // Liang-Barsky
+      if (p === 0) return q >= 0;
+      const r = q / p;
+      if (p < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+      return true;
+    };
+    if (clip(-dx, ax - x0) && clip(dx, x1 - ax) && clip(-dz, az - z0) && clip(dz, z1 - az) && t0 <= t1) return true;
+  }
+  return false;
+}
+const inside = (x, z, boxes, pad) => boxes.some(b => x > b[0] - pad && x < b[1] + pad && z > b[2] - pad && z < b[3] + pad);
+
+function readNames(file, fallback) {
+  try {
+    const list = fs.readFileSync(file, 'utf8').split(/\r?\n/).map(s => s.trim()).filter(s => s && s.length <= 16);
+    return list.length ? list : fallback;
+  } catch (e) { return fallback; }
+}
+
+module.exports = function createTown({ root, broadcast, sendTo }) {
+  const NAMES = {
+    joe: readNames(path.join(root, 'man-names.txt'), ['Tex', 'Slim', 'Dusty', 'Hank']),
+    erika: readNames(path.join(root, 'women-names.txt'), ['Annie', 'Belle', 'Pearl', 'Ruby']),
+  };
+  const players = new Map();          // id -> player
+  const npcs = new Map();             // 'npc:N' -> npc
+  const loots = new Map();            // money left on the ground: 'p:<player>' (a body) or 'bag:N' (a dropped bag)
+  const respawns = [];                // { role, at }
+  let gangDeathAt = null, gangBackAt = 0, gangFewSince = 0;   // where the last gang member fell; when the next gang rides in
+  let seq = 0, eagle = null, boardJson = '', lootsDirty = true;
+
+  // ---------- players ----------
+  function player(id) {
+    let p = players.get(id);
+    if (!p) {
+      p = { id, name: '', money: 0, kills: 0, inv: {}, hat: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0 };
+      players.set(id, p);
+      sendMe(p);
+      sendTo(id, { t: 'loots', l: lootList() });
+      if (eagle && eagle.taken && Date.now() < eagle.backAt) sendTo(id, { t: 'eagleTaken', et: eagle.et });
+      boardJson = '';                  // resend the board so the newcomer gets it
+    }
+    return p;
+  }
+  function sendMe(p) { sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, hat: p.hat }); }
+  const slotsUsed = p => Object.keys(p.inv).filter(k => p.inv[k] > 0).length;
+  const canHold = (p, item) => (p.inv[item] || 0) > 0 || slotsUsed(p) < SLOTS;
+  function tell(p, text) { sendTo(p.id, { t: 'note', text }); }
+
+  // ---------- loot ----------
+  function lootList() {
+    const l = [];
+    for (const v of loots.values()) l.push({ id: v.id, p: [r3(v.x), r3(v.y), r3(v.z)], amount: v.amount, body: !!v.body });
+    return l;
+  }
+  function dropBag(x, y, z, amount) {
+    if (amount <= 0) return;
+    const id = 'bag:' + (++seq);
+    loots.set(id, { id, x, y, z, amount, body: false, until: now() + 300 });
+    lootsDirty = true;
+  }
+
+  // ---------- NPCs ----------
+  function usedNames() { const s = new Set(); for (const n of npcs.values()) s.add(n.name); return s; }
+  const isBandit = n => n.role === 'bandit' || n.role === 'extreme';
+  const retired = new Set();          // names of dead bandits: a dead bandit never comes back
+  function newName(kind, role) {
+    const used = usedNames();
+    let list = NAMES[kind].filter(n => !used.has(n) && !((role === 'bandit' || role === 'extreme') && retired.has(n)));
+    if (!list.length) list = NAMES[kind].filter(n => !used.has(n));
+    return pick(list.length ? list : NAMES[kind]);
+  }
+  function clearSpot(rMin, rMax) {
+    for (let k = 0; k < 60; k++) {
+      const a = rand(0, Math.PI * 2), r = rand(rMin, rMax);
+      const x = Math.sin(a) * r, z = Math.cos(a) * r;
+      if (!inside(x, z, BOXES, 1.2)) return { x, z };
+    }
+    return { x: 0, z: rMax };
+  }
+  function spawn(role) {
+    const kind = Math.random() < (role === 'bandit' || role === 'extreme' ? 0.9 : 0.5) ? 'joe' : 'erika';   // bandits: 9 men to 1 woman
+    const name = newName(kind, role);
+    const at = role === 'bandit' ? clearSpot(65, 80) : role === 'extreme' ? gangSpot() : clearSpot(30, 38);
+    const n = {
+      id: 'npc:' + (++seq), role, kind, name, x: at.x, z: at.z, y: groundAt(at.x, at.z), ry: 0,
+      st: 'idle', ts: 1, eq: false, aimT: 0, recoil: 0, aimYaw: 0, hat: null,
+      target: null, waitUntil: now() + rand(0, 3), fleeUntil: 0,
+      dead: false, diedAt: 0, bleedOuts: [], noRunUntil: 0, legsBadUntil: 0, thigh: false, noShootUntil: 0,
+      attacker: null, money: 0, loot: 0, bounty: 0,
+    };
+    if (role === 'civ') { n.money = Math.floor(rand(0, 36)); n.tag = name; }
+    if (role === 'merchant') { n.hat = 'hat_blue'; n.tag = 'Merchant\n' + name; n.target = { x: STORE_FRONT.x, z: STORE_FRONT.z }; n.atStore = false; }
+    if (role === 'bandit' || role === 'extreme') {
+      n.hat = 'hat_black'; n.bounty = role === 'extreme' ? Math.floor(rand(1, 501)) : Math.floor(rand(10, 101));
+      n.tag = '$' + n.bounty + '\n' + name;
+      n.mode = 'roam'; n.nextRaid = now() + rand(40, 90); n.nextLook = now() + rand(1, 3); n.shotIdx = 0;
+    }
+    npcs.set(n.id, n);
+    return n;
+  }
+  for (let i = 0; i < NPC_COUNT; i++) { const n = spawn('civ'); const p = clearSpot(5, 30); n.x = p.x; n.z = p.z; }
+  spawn('merchant');
+  for (let i = 0; i < BANDIT_COUNT; i++) spawn('bandit');
+  spawnGang();
+
+  // where to wander next: a clear spot in town reachable in a straight line
+  function wanderTarget(n) {
+    for (let k = 0; k < 30; k++) {
+      const a = rand(0, Math.PI * 2), r = rand(3, 32);
+      const x = Math.sin(a) * r, z = Math.cos(a) * r;
+      if (inside(x, z, BOXES, 1.0)) continue;
+      if (blocked(n.x, n.z, x, z, BOXES, 0.7)) continue;
+      return { x, z };
+    }
+    return null;
+  }
+  // somewhere to run to, away from danger
+  function fleeTarget(n, fromX, fromZ) {
+    let best = null, bestD = -1;
+    for (let k = 0; k < 25; k++) {
+      const a = rand(0, Math.PI * 2), r = rand(5, 38);
+      const x = Math.sin(a) * r, z = Math.cos(a) * r;
+      if (inside(x, z, BOXES, 1.0) || blocked(n.x, n.z, x, z, BOXES, 0.7)) continue;
+      const d = Math.hypot(x - fromX, z - fromZ);
+      if (d > bestD) { bestD = d; best = { x, z }; }
+    }
+    return best;
+  }
+  function scare(n, fromX, fromZ, secs) {
+    if (n.dead || isBandit(n)) return;
+    n.fleeUntil = Math.max(n.fleeUntil, now() + secs);
+    n.target = fleeTarget(n, fromX, fromZ);
+    if (n.role === 'merchant') n.atStore = false;
+  }
+
+  function walkTo(n, speedWanted, dt) {
+    const t = now();
+    let speed = speedWanted;
+    if (t < (n.calmUntil || 0)) speed = Math.min(speed, 1.6);
+    if (n.thigh || t < n.legsBadUntil) speed = Math.min(speed, 1.0);           // a bad leg: limp along
+    else if (t < n.noRunUntil) speed = Math.min(speed, 1.5);
+    const dx = n.target.x - n.x, dz = n.target.z - n.z, d = Math.hypot(dx, dz);
+    if (d < 0.15) { n.target = null; return true; }
+    const step = Math.min(d, speed * dt);
+    n.x += dx / d * step; n.z += dz / d * step;
+    n.y = groundAt(n.x, n.z);
+    const ry = Math.atan2(-dx, -dz);
+    if (isBandit(n) && n.lastRy !== undefined) {
+      let turn = Math.abs(ry - n.lastRy) % (Math.PI * 2); if (turn > Math.PI) turn = Math.PI * 2 - turn;
+      if (turn > 0.6) n.calmUntil = t + 2.5;        // a sharp change of direction: no sprinting for a bit
+    }
+    n.lastRy = n.ry = ry;
+    const run = speed > 2.5;
+    n.st = n.eq ? (run ? 'aimRun' : 'aimWalk') : (run ? 'run' : 'walk');
+    n.ts = Math.min(2, Math.max(0.5, speed / (run ? 4.6 : n.eq ? 2.56 : 1.5)));
+    return false;
+  }
+
+  // ---------- NPC combat: the same wounds as players ----------
+  function npcHit(n, part, by) {
+    if (n.dead) return;
+    const t = now();
+    n.attacker = by; n.hitAt = t;
+    // shoot one of the gang (even dead with one bullet) and the rest come for you
+    if (n.role === 'extreme' && by && by.type === 'player') gangAlert(n, { type: 'player', id: by.id });
+    switch (part) {
+      case 'head': npcDie(n); return;
+      case 'heart': n.bleedOuts.push({ start: t, dur: rand(1, 15) }); break;
+      case 'lthigh': case 'rthigh': n.bleedOuts.push({ start: t, dur: rand(15, 60) }); n.thigh = true; break;
+      case 'lshin': case 'rshin': n.legsBadUntil = Math.max(n.legsBadUntil, t + rand(10, 20)); break;
+      case 'body': n.noRunUntil = Math.max(n.noRunUntil, t + 5); break;
+      case 'rarm': n.noShootUntil = Math.max(n.noShootUntil, t + rand(5, 10)); break;
+      default: break;                                  // left arm: just a flesh wound
+    }
+    const from = by && by.type === 'player' ? players.get(by.id) : by && by.type === 'npc' ? npcs.get(by.id) : null;
+    const fx = from ? (from.p ? from.p[0] : from.x) : n.x, fz = from ? (from.p ? from.p[2] : from.z) : n.z;
+    if (isBandit(n)) {
+      if (by && by.type === 'player') {
+        huntFor(n, { type: 'player', id: by.id });
+        if (n.role === 'extreme') gangAlert(n, { type: 'player', id: by.id });   // shoot one, the gang comes for you
+      }
+    }
+    else scare(n, fx, fz, rand(10, 15));
+  }
+  function npcDie(n) {
+    if (n.dead) return;
+    n.dead = true; n.diedAt = now(); n.target = null; n.eq = false; n.aimT = 0; n.st = 'idle'; n.ts = 1;
+    n.loot = n.role === 'civ' ? n.money : isBandit(n) ? Math.floor(rand(2, 51)) : 0;
+    if (isBandit(n)) retired.add(n.name);   // his replacement is a brand-new bandit: new name, face, bounty
+    if (n.role === 'extreme') { gangDeathAt = { x: n.x, z: n.z }; checkGang(); }   // the gang comes back as a whole
+    else respawns.push({ role: n.role, at: now() + (isBandit(n) ? rand(10, 20) : rand(10, 15)) });
+    const by = n.attacker;
+    if (by && by.type === 'player' && players.has(by.id)) {
+      const p = players.get(by.id);
+      p.kills++;
+      if (isBandit(n)) p.money += n.bounty;
+      sendMe(p);
+      sendTo(p.id, { t: 'kill', role: n.role, name: n.name, bounty: isBandit(n) ? n.bounty : 0 });
+      boardJson = '';
+    }
+    broadcast({ t: 'npcDied', id: n.id, name: n.name, role: n.role, by: by ? by.id : null });
+  }
+
+  // ---------- the extreme bandits: a gang far out in the desert that sticks together ----------
+  function gangCentre(except) {
+    let x = 0, z = 0, k = 0;
+    for (const n of npcs.values()) if (n.role === 'extreme' && !n.dead && n !== except) { x += n.x; z += n.z; k++; }
+    if (!k) return null;
+    // the average of men spread round the town can land near town: pull it back out into their country
+    x /= k; z /= k;
+    const r = Math.hypot(x, z), want = Math.min(GANG_MAX - 25, Math.max(GANG_MIN + 25, r));
+    if (r < 1) { const a = rand(0, Math.PI * 2); return { x: Math.sin(a) * want, z: Math.cos(a) * want }; }
+    return { x: x / r * want, z: z / r * want };
+  }
+  function inGangLand(x, z) { const r = Math.hypot(x, z); return r >= GANG_MIN && r <= GANG_MAX; }
+  function gangSpot() {               // a new one usually turns up near the rest of the gang
+    const c = gangCentre();
+    if (c && Math.random() < 0.85) {
+      for (let k = 0; k < 30; k++) {
+        const a = rand(0, Math.PI * 2), d = rand(8, 30), x = c.x + Math.sin(a) * d, z = c.z + Math.cos(a) * d;
+        if (inGangLand(x, z)) return { x, z };
+      }
+    }
+    return clearSpot(GANG_MIN + 10, GANG_MAX - 10);
+  }
+  function gangWander(b) {
+    // mostly drift toward the others, so they tend to end up close together; sometimes stray on their own
+    const c = gangCentre(b);
+    for (let k = 0; k < 30; k++) {
+      let x, z;
+      if (c && Math.random() < 0.8) {
+        const a = rand(0, Math.PI * 2), d = rand(3, 15);
+        x = c.x + Math.sin(a) * d; z = c.z + Math.cos(a) * d;
+      } else {
+        const a = Math.atan2(b.x, b.z) + rand(-0.35, 0.35), r = rand(GANG_MIN + 5, GANG_MAX - 5);
+        x = Math.sin(a) * r; z = Math.cos(a) * r;
+      }
+      if (inGangLand(x, z)) return { x, z };
+    }
+    return null;
+  }
+  // A new gang rides in at a fresh camp, well away from any player. Survivors of the old gang (stragglers who ran
+  // off) head over to join it, so there are always six.
+  function spawnGang() {
+    let camp = null;
+    for (let k = 0; k < 40 && !camp; k++) {
+      const a = rand(0, Math.PI * 2), r = rand(GANG_MIN + 30, GANG_MAX - 30), x = Math.sin(a) * r, z = Math.cos(a) * r;
+      let ok = !inside(x, z, BOXES, 1.2);
+      for (const p of players.values()) if (p.seen && !p.dead && Math.hypot(p.p[0] - x, p.p[2] - z) < 120) ok = false;
+      if (ok) camp = { x, z };
+    }
+    if (!camp) { const a = rand(0, Math.PI * 2); camp = { x: Math.sin(a) * 215, z: Math.cos(a) * 215 }; }
+    const survivors = [...npcs.values()].filter(n => n.role === 'extreme' && !n.dead);
+    for (let i = survivors.length; i < GANG_COUNT; i++) {
+      const n = spawn('extreme'), a = rand(0, Math.PI * 2), d = i === survivors.length ? 0 : rand(5, 25);
+      n.x = camp.x + Math.sin(a) * d; n.z = camp.z + Math.cos(a) * d; n.y = groundAt(n.x, n.z);
+    }
+    for (const n of survivors) if (n.mode !== 'hunt') { n.mode = 'roam'; n.target = { x: camp.x + rand(-8, 8), z: camp.z + rand(-8, 8) }; }
+    gangDeathAt = null; gangBackAt = 0; gangFewSince = 0;
+  }
+  // Beaten: everyone dead, or only one or two left and they've scattered well away from where the last of them
+  // fell, or they've been down to one or two for a minute
+  function checkGang() {
+    if (gangBackAt) return;
+    const alive = [...npcs.values()].filter(n => n.role === 'extreme' && !n.dead);
+    if (alive.length <= 2 && !gangFewSince) gangFewSince = now();
+    const beaten = !alive.length || (alive.length <= 2 && gangDeathAt &&
+      (alive.every(n => Math.hypot(n.x - gangDeathAt.x, n.z - gangDeathAt.z) > 60) || now() - gangFewSince > 60));
+    if (beaten) gangBackAt = now() + rand(30, 60);
+  }
+  function gangAlert(b, tg) {
+    for (const n of npcs.values()) {
+      if (n.role !== 'extreme' || n.dead || n === b || n.mode === 'hunt') continue;
+      if (Math.hypot(n.x - b.x, n.z - b.z) < 60) huntFor(n, tg);
+    }
+  }
+
+  // ---------- the bandit ----------
+  function targetPos(tg) {
+    if (!tg) return null;
+    if (tg.type === 'player') { const p = players.get(tg.id); return p && !p.dead && p.seen ? { x: p.p[0], y: p.p[1], z: p.p[2] } : null; }
+    const n = npcs.get(tg.id);
+    return n && !n.dead ? { x: n.x, y: n.y, z: n.z } : null;
+  }
+  // A point beside whatever is in the way: reachable in a straight line, as close to the target as possible
+  function detourTarget(b, tp) {
+    const base = Math.atan2(tp.x - b.x, tp.z - b.z);
+    let best = null, bestScore = Infinity;
+    for (const off of [0.5, -0.5, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8]) {
+      for (const r of [6, 10, 14]) {
+        const x = b.x + Math.sin(base + off) * r, z = b.z + Math.cos(base + off) * r;
+        if (inside(x, z, BOXES, 1.0) || blocked(b.x, b.z, x, z, BOXES, 0.7)) continue;
+        const score = Math.hypot(tp.x - x, tp.z - z) + (blocked(x, z, tp.x, tp.z, BOXES, 0.7) ? 8 : 0);
+        if (score < bestScore) { bestScore = score; best = { x, z }; }
+      }
+    }
+    return best;
+  }
+  function huntFor(b, tg) {
+    if (b.dead) return;
+    b.mode = 'hunt'; b.prey = tg; b.standing = false; b.detour = false; b.shotsLeft = Math.floor(rand(2, 5)); b.nextShot = now() + rand(0.9, 1.4);
+  }
+  function chooseRaid(b) {
+    // players out in the open are much more likely to be picked than folk in town
+    const options = [];
+    for (const p of players.values()) {
+      if (!p.seen || p.dead) continue;
+      const out = Math.hypot(p.p[0], p.p[2]) > TOWN_R;
+      options.push({ w: out ? 6 : 1.5, tg: { type: 'player', id: p.id } });
+    }
+    for (const n of npcs.values()) if (!n.dead && !isBandit(n)) options.push({ w: 0.6, tg: { type: 'npc', id: n.id } });
+    let sum = 0; for (const o of options) sum += o.w;
+    let r = Math.random() * sum;
+    for (const o of options) { r -= o.w; if (r <= 0) return o.tg; }
+    return null;
+  }
+  const PARTS = [['body', 32], ['heart', 12], ['larm', 10], ['rarm', 10], ['lthigh', 7], ['rthigh', 7], ['lshin', 5], ['rshin', 5], ['head', 7]];
+  function randomPart() {
+    let r = Math.random() * 95;   // the weights add up to 95
+    for (const [part, w] of PARTS) { r -= w; if (r <= 0) return part; }
+    return 'body';
+  }
+  function banditFire(b, tp) {
+    const d = Math.hypot(tp.x - b.x, tp.z - b.z);
+    const hit = Math.random() < Math.min(0.85, Math.max(0.4, 0.97 - d / 55));
+    const i = b.shotIdx % 6; b.shotIdx++;
+    b.recoil = 1;
+    const m = { t: 'shot', id: b.id, i };
+    if (hit) {
+      const part = randomPart();
+      m.target = b.prey.type === 'player' ? b.prey.id : b.prey.id; m.part = part; m.k = 'body';
+      m.h = [r3(tp.x), r3(tp.y + 1.2), r3(tp.z)]; m.nv = [r3((b.x - tp.x) / (d || 1)), 0, r3((b.z - tp.z) / (d || 1))];
+      if (b.prey.type === 'npc') npcHit(npcs.get(b.prey.id), part, { type: 'npc', id: b.id });
+    } else {
+      const gx = tp.x + rand(-1.8, 1.8), gz = tp.z + rand(-1.8, 1.8);
+      m.h = [r3(gx), r3(groundAt(gx, gz)), r3(gz)]; m.nv = [0, 1, 0]; m.k = 'sand'; m.c = 0xd8b27c;
+    }
+    broadcast(m);
+  }
+  function banditTick(b, dt) {
+    const t = now();
+    b.recoil = Math.max(0, b.recoil - dt * 6);
+    if (b.mode === 'roam' && b.role === 'extreme') {
+      b.eq = false; b.aimT = Math.max(0, b.aimT - dt * 3);
+      if (t > b.nextLook) {           // anyone riding into gang country gets noticed
+        b.nextLook = t + 2;
+        for (const p of players.values()) {
+          if (!p.seen || p.dead) continue;
+          if (Math.hypot(p.p[0] - b.x, p.p[2] - b.z) < 45 && Math.random() < 0.5) {
+            const tg = { type: 'player', id: p.id };
+            huntFor(b, tg); gangAlert(b, tg); return;
+          }
+        }
+      }
+      if (!b.target && t > b.waitUntil) b.target = gangWander(b);
+      if (b.target) { if (walkTo(b, 1.4, dt)) b.waitUntil = t + rand(3, 12); } else { b.st = 'idle'; b.ts = 1; }
+      return;
+    }
+    if (b.mode === 'roam') {
+      b.eq = false; b.aimT = Math.max(0, b.aimT - dt * 3);
+      if (t > b.nextLook) {           // keeps an eye out for anyone wandering out of town
+        b.nextLook = t + 5;
+        for (const p of players.values()) {
+          if (!p.seen || p.dead) continue;
+          const pr = Math.hypot(p.p[0], p.p[2]), d = Math.hypot(p.p[0] - b.x, p.p[2] - b.z);
+          if (pr > TOWN_R && d < 70 && Math.random() < 0.25) { huntFor(b, { type: 'player', id: p.id }); return; }
+        }
+      }
+      if (t > b.nextRaid) {
+        b.nextRaid = t + rand(40, 90);
+        const tg = chooseRaid(b);
+        if (tg && Math.random() < 0.6) { huntFor(b, tg); return; }
+      }
+      if (!b.target && t > b.waitUntil) {
+        const a = rand(0, Math.PI * 2), r = rand(60, 80);
+        b.target = { x: Math.sin(a) * r, z: Math.cos(a) * r };
+      }
+      if (b.target) { if (walkTo(b, 1.4, dt)) b.waitUntil = t + rand(3, 10); } else { b.st = 'idle'; b.ts = 1; }
+      return;
+    }
+    if (b.mode === 'hunt') {
+      const tp = targetPos(b.prey);
+      if (!tp || (b.role === 'extreme' && Math.hypot(tp.x, tp.z) < GANG_MIN - 50)) { b.mode = 'retreat'; b.target = null; return; }
+      const d = Math.hypot(tp.x - b.x, tp.z - b.z);
+      const clear = !blocked(b.x, b.z, tp.x, tp.z, WALLS, 0.1);
+      b.eq = d < (b.role === 'extreme' ? 60 : 35);
+      // stand and shoot within 18 m; once standing, only move again when they get past 24 m (no stop-start dance)
+      const inRange = clear && d <= (b.standing ? 24 : 18);
+      if (!inRange) {                  // close in (around buildings if they're in the way)
+        b.standing = false;
+        b.aimT = Math.max(0, b.aimT - dt * 3);
+        const direct = !blocked(b.x, b.z, tp.x, tp.z, BOXES, 0.7);
+        if (direct) {                  // straight at them, following as they move
+          if (b.detour || !b.target || Math.hypot(b.target.x - tp.x, b.target.z - tp.z) > 2) { b.target = { x: tp.x, z: tp.z }; b.detour = false; }
+        } else if (!b.detour || !b.target || t > (b.repath || 0)) {   // pick one way round the building and stick to it
+          b.target = detourTarget(b, tp) || { x: tp.x, z: tp.z };
+          b.detour = true; b.repath = t + 3;
+        }
+        // run only with a reason: a clear run at someone far off, or a fresh bullet wound
+        const hurt = t - (b.hitAt || 0) < 6;
+        const run = direct && (d > 30 || hurt);
+        if (walkTo(b, run ? 4.2 : 1.6, dt)) b.detour = false;
+        b.nextShot = Math.max(b.nextShot, t + 0.8);
+        return;
+      }
+      // in range with a clear line: stand, aim, fire a few shots
+      b.standing = true; b.detour = false;
+      b.target = null;
+      b.ry = Math.atan2(-(tp.x - b.x), -(tp.z - b.z));
+      b.st = 'aimIdle'; b.ts = 1;
+      b.aimT = Math.min(1, b.aimT + dt * 2.5);
+      if (t >= b.nextShot && b.aimT > 0.9 && t >= b.noShootUntil) {
+        banditFire(b, tp);
+        b.shotsLeft--;
+        b.nextShot = t + rand(1.1, 1.6);
+        if (b.shotsLeft <= 0) { b.mode = 'retreat'; b.target = null; b.standing = false; }
+      }
+      return;
+    }
+    // retreat: back out of town, gun away after a bit
+    if (!b.target) {
+      const a = Math.atan2(b.x, b.z), r = b.role === 'extreme' ? rand(GANG_MIN + 10, GANG_MAX - 10) : rand(65, 80);
+      b.target = (b.role === 'extreme' && gangWander(b)) || { x: Math.sin(a) * r, z: Math.cos(a) * r };
+      b.holsterAt = t + 2;
+    }
+    if (t > (b.holsterAt || 0)) b.eq = false;
+    b.aimT = Math.max(0, b.aimT - dt * 3);
+    const hurt = t - (b.hitAt || 0) < 6;
+    if (walkTo(b, hurt ? 4.2 : 1.4, dt)) { b.mode = 'roam'; b.eq = false; b.waitUntil = t + rand(3, 8); }
+  }
+
+  // ---------- townsfolk + merchant ----------
+  function folkTick(n, dt) {
+    const t = now();
+    if (t < n.fleeUntil) {
+      if (!n.target) n.target = fleeTarget(n, n.x, n.z);
+      if (n.target) { if (walkTo(n, 4.2, dt)) n.target = fleeTarget(n, n.x, n.z); } else { n.st = 'idle'; n.ts = 1; }
+      return;
+    }
+    if (n.role === 'merchant') {
+      if (n.atStore) { n.st = 'idle'; n.ts = 1; n.ry = Math.PI / 2; return; }      // on the porch, facing the street
+      if (!n.target) n.target = Math.hypot(n.x - STORE_FRONT.x, n.z - STORE_FRONT.z) < 0.5 ? { x: STORE_SPOT.x, z: STORE_SPOT.z } : { x: STORE_FRONT.x, z: STORE_FRONT.z };
+      if (blocked(n.x, n.z, n.target.x, n.target.z, WALLS, 0.6) && n.target.x === STORE_FRONT.x) {
+        n.target = wanderTarget(n);      // something in the way: step round it first
+        if (!n.target) return;
+      }
+      if (walkTo(n, 1.4, dt)) {
+        if (Math.hypot(n.x - STORE_SPOT.x, n.z - STORE_SPOT.z) < 0.3) n.atStore = true;
+      }
+      return;
+    }
+    if (n.target) { if (walkTo(n, 1.4, dt)) n.waitUntil = t + rand(2, 9); return; }
+    n.st = 'idle'; n.ts = 1;
+    if (t > n.waitUntil) n.target = wanderTarget(n);
+  }
+
+  function tick() {
+    const t = now();
+    for (const n of npcs.values()) {
+      if (n.dead) {
+        if (t - n.diedAt > 90) {        // the body is gone; any money left on it stays as a bag
+          dropBag(n.x, n.y, n.z, n.loot);
+          npcs.delete(n.id);
+        }
+        continue;
+      }
+      let loss = 0;
+      for (const b of n.bleedOuts) loss += (t - b.start) / b.dur;
+      if (loss >= 1) { npcDie(n); continue; }
+      if (isBandit(n)) banditTick(n, TICK); else folkTick(n, TICK);
+    }
+    if (gangBackAt && t >= gangBackAt) spawnGang();
+    else if (gangDeathAt) checkGang();               // a straggler may wander off later
+    for (let i = respawns.length - 1; i >= 0; i--) if (t >= respawns[i].at) { spawn(respawns[i].role); respawns.splice(i, 1); }
+    for (const v of loots.values()) if (v.until && t > v.until) { loots.delete(v.id); lootsDirty = true; }
+
+    const l = [];
+    for (const n of npcs.values()) {
+      l.push({
+        id: n.id, nm: n.name, tg: n.tag, r: n.role, g: n.kind, hat: n.hat,
+        p: [r3(n.x), r3(n.y), r3(n.z)], ry: r3(n.ry), yaw: r3(n.ry), pitch: 0,
+        st: n.st, ts: r3(n.ts), eq: n.eq, aimT: r3(n.aimT), recoil: r3(n.recoil || 0), reloadT: 0,
+        dead: n.dead, loot: n.dead ? n.loot : 0,
+      });
+    }
+    broadcast({ t: 'npcs', l });
+    if (lootsDirty) { lootsDirty = false; broadcast({ t: 'loots', l: lootList() }); }
+  }
+  setInterval(tick, TICK * 1000);
+
+  setInterval(() => {                  // leaderboard: most kills, then most money
+    const rows = [];
+    for (const p of players.values()) if (p.seen && p.name) rows.push({ id: p.id, name: p.name, kills: p.kills, money: p.money });
+    rows.sort((a, b) => b.kills - a.kills || b.money - a.money);
+    const json = JSON.stringify(rows.slice(0, 8));
+    if (json !== boardJson) { boardJson = json; broadcast({ t: 'board', rows: rows.slice(0, 8) }); }
+  }, 1000);
+
+  // ---------- messages from players ----------
+  // Returns true when the message is for the server only (not passed on to other players).
+  function onMessage(id, m) {
+    const p = player(id);
+    const t = now();
+    // requests carry where the player stands right now (state updates come only 20 times a second)
+    if (m.t !== 's' && Array.isArray(m.p) && m.p.length === 3 && m.p.every(v => typeof v === 'number' && isFinite(v))) p.p = m.p;
+    switch (m.t) {
+      case 's': {
+        if (Array.isArray(m.p) && m.p.length === 3 && m.p.every(v => typeof v === 'number' && isFinite(v))) p.p = m.p;
+        if (typeof m.n === 'string') p.name = m.n;
+        const wasDead = p.dead;
+        p.dead = !!m.dead;
+        p.seen = true;
+        const body = loots.get('p:' + id);
+        if (wasDead && !p.dead && body) { body.body = false; body.until = t + 300; lootsDirty = true; }   // they rode on: the money stays as a bag
+        return false;
+      }
+      case 'shot': {
+        if (typeof m.target === 'string' && m.target.indexOf('npc:') === 0 && typeof m.part === 'string') {
+          const n = npcs.get(m.target);
+          if (n) npcHit(n, m.part, { type: 'player', id });
+        }
+        if (m.k === 'eagle' && typeof m.et === 'number' && (!eagle || Date.now() > eagle.backAt)) {
+          eagle = { et: m.et, taken: false, backAt: m.et + eagleWait(m.et) };
+        }
+        // folk near a gunshot run for cover
+        for (const n of npcs.values()) if (Math.hypot(n.x - p.p[0], n.z - p.p[2]) < 20) scare(n, p.p[0], p.p[2], rand(5, 8));
+        // a bandit close by who sees the shot aimed his way shoots back (and his gang with him)
+        if (Array.isArray(m.d) && m.d.length === 3 && m.d.every(v => typeof v === 'number' && isFinite(v)) && !p.dead) {
+          const dl = Math.hypot(m.d[0], m.d[2]);
+          if (dl > 0.05) {
+            const dx = m.d[0] / dl, dz = m.d[2] / dl;
+            for (const b of npcs.values()) {
+              if (!isBandit(b) || b.dead || (b.mode === 'hunt' && b.prey && b.prey.id === id)) continue;
+              const bx = b.x - p.p[0], bz = b.z - p.p[2], d = Math.hypot(bx, bz);
+              if (d > 30 || d < 0.1) continue;
+              const along = bx * dx + bz * dz, off = Math.abs(bx * dz - bz * dx);
+              if (along > 0 && (off < 3 || off / d < Math.sin(0.44))) {     // within ~25 degrees, or 3 m of the line
+                huntFor(b, { type: 'player', id });
+                b.nextShot = Math.min(b.nextShot, now() + rand(0.5, 0.9));
+                if (b.role === 'extreme') gangAlert(b, { type: 'player', id });
+              }
+            }
+          }
+        }
+        return false;
+      }
+      case 'died': {
+        if (p.dead) return false;
+        p.dead = true;
+        if (typeof m.by === 'string' && players.has(m.by) && m.by !== id) {
+          const k = players.get(m.by); k.kills++; sendMe(k); boardJson = '';
+        }
+        if (p.money > 0) {             // whatever they carried stays on the body for someone to take
+          loots.set('p:' + id, { id: 'p:' + id, x: p.p[0], y: p.p[1], z: p.p[2], amount: p.money, body: true });
+          p.money = 0; sendMe(p); lootsDirty = true; boardJson = '';
+        }
+        return false;
+      }
+      case 'loot': {
+        if (typeof m.lid !== 'string') return true;
+        let amount = 0;
+        const n = npcs.get(m.lid);
+        if (n && n.dead && n.loot > 0 && Math.hypot(n.x - p.p[0], n.z - p.p[2]) < 3.5) { amount = n.loot; n.loot = 0; }
+        const v = loots.get(m.lid);
+        if (v && v.amount > 0 && Math.hypot(v.x - p.p[0], v.z - p.p[2]) < 3.5) { amount = v.amount; loots.delete(v.id); lootsDirty = true; }
+        if (amount > 0 && !p.dead) { p.money += amount; sendMe(p); tell(p, `Looted $${amount}`); boardJson = ''; }
+        return true;
+      }
+      case 'pickupEagle': {
+        if (!eagle || eagle.taken || eagle.et !== m.et || Date.now() > eagle.backAt || p.dead) return true;
+        if (!canHold(p, 'eagle')) { tell(p, 'Your satchel is full'); return true; }
+        eagle.taken = true;
+        p.inv.eagle = (p.inv.eagle || 0) + 1;
+        sendMe(p);
+        broadcast({ t: 'eagleTaken', et: eagle.et, by: id });
+        return true;
+      }
+      case 'buy': case 'sell': {
+        let merchant = null;
+        for (const n of npcs.values()) if (n.role === 'merchant' && !n.dead) merchant = n;
+        if (!merchant || Math.hypot(merchant.x - p.p[0], merchant.z - p.p[2]) > 5 || p.dead) { tell(p, 'The merchant is not here'); return true; }
+        if (m.t === 'buy') {
+          const price = HATS[m.item];
+          if (!price) return true;
+          if (p.money < price) { tell(p, 'Not enough money'); return true; }
+          if (!canHold(p, m.item)) { tell(p, 'Your satchel is full'); return true; }
+          p.money -= price; p.inv[m.item] = (p.inv[m.item] || 0) + 1;
+        } else {
+          if (m.item !== 'eagle') return true;
+          const count = Math.min(p.inv.eagle || 0, Math.max(1, Math.floor(Number(m.n) || 1)));
+          if (!count) return true;
+          p.inv.eagle -= count; if (!p.inv.eagle) delete p.inv.eagle;
+          p.money += count * EAGLE_PRICE;
+        }
+        sendMe(p); boardJson = '';
+        return true;
+      }
+      case 'give': {
+        const q = players.get(m.to);
+        const amount = Math.floor(Number(m.amount));
+        if (!q || q === p || !q.seen || q.dead || p.dead) { tell(p, 'They are not here'); return true; }
+        if (Math.hypot(q.p[0] - p.p[0], q.p[2] - p.p[2]) > 4) { tell(p, `${q.name || 'They'} is too far away`); return true; }
+        if (!(amount >= 1)) return true;
+        if (amount > p.money) { tell(p, 'Not enough money'); return true; }
+        p.money -= amount; q.money += amount;
+        sendMe(p); sendMe(q); boardJson = '';
+        tell(p, `You gave $${amount} to ${q.name || 'them'}`);
+        tell(q, `${p.name || 'Someone'} gave you $${amount}`);
+        return true;
+      }
+      case 'equip': {
+        if (m.item === null) p.hat = null;
+        else if (typeof m.item === 'string' && HATS[m.item] && p.inv[m.item] > 0) p.hat = m.item;
+        sendMe(p);
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+  function onLeave(id) {
+    const body = loots.get('p:' + id);
+    if (body) { body.body = false; body.until = now() + 300; lootsDirty = true; }
+    players.delete(id);
+    for (const n of npcs.values()) if (n.prey && n.prey.type === 'player' && n.prey.id === id) n.prey = null;
+    boardJson = '';
+  }
+  return { onMessage, onLeave };
+};

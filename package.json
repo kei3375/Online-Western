@@ -1,0 +1,8 @@
+{
+  "name": "online-western",
+  "private": true,
+  "description": "Online Western: game server (static files + multiplayer relay)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "ws": "^8.18.0" }
+}

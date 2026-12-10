@@ -1,0 +1,60 @@
+NPCs:
+
+all npcs are affected by guns the same way players are
+
+
+for now let's make 7 generic npcs:
+- they walk around town
+- they all have some basic names displayed over them and one of two genders (use playermodels)
+- they don't have guns nor holsters
+- each owns from $0 to $35 
+- if you kill them:
+    - rdr2 low honor sound plays (./sounds/low.mp3)
+    - they die permanently
+    - after [10-15]s new npc is generated
+
+other NPCs:
+
+merchant:
+- when spawns goes to general store
+- displayed name is "Merchant\n[name from base]"
+- merchant can be of either gender
+- has a blue hat
+- to which you can sell eagles you picked up
+- you can buy different coloured hats (for now white, red, black)
+- if you kill him, after [10-15]s new one is 
+- for now he drops no money after getting killed
+
+
+bandits:
+- for now there's 3 of them on map (after dying respanws after [10-20]s)
+- display name is "$[10-100]\n[name from base]", the number represents bounty that magically appears in player's inventory after killing them
+- additionally they drop $[2-50] that can be looted by pressing interact
+- sometimes they shoot people in town (not too often) (includes attacking player on their own as well)
+- if player is out of town they're more likely to be attacked by bandit
+
+extreme bandits:
+- there's 6 of them on map, far from town (150-280m from the middle of town; the regular bandits stay at 60-80m)
+- display name is "$[1-500]\n[name from base]", the bounty goes to the player who kills them, same as regular bandits
+- they drop $[2-50] that can be looted by pressing interact
+- they're a gang: when walking around they're statistically more likely to walk closer to each other, and a new one usually turns up near the rest of them
+- they don't raid town; they shoot at players who come within ~45m of them
+- if you shoot one of them (even if he dies from one bullet), the rest of the gang within ~60m comes after you too
+- they won't follow a player back toward town
+- same aim, black hat and 9:1 men to women as regular bandits
+- a dead one is gone forever; they don't come back one by one but as a whole gang: once the gang is beaten, [30-60]s later a new gang of 6 brand-new ones (new names, looks and bounties) rides in at a fresh camp, at least 120m from any player
+- the gang counts as beaten when all of them are dead, or when only 1-2 are left and either they've run off more than 60m from where the last one fell, or they've been down to 1-2 for a minute; those survivors join the new gang so there are always 6
+
+all bandits (regular and extreme):
+- they only run when they have a reason: a clear straight run at someone more than 30m away, or they've just been shot (last 6s); otherwise they walk (gun drawn when hunting)
+- after a sharp change of direction they walk for a couple of seconds; going round a building they pick one way round and stick to it
+- they stand and shoot within 18m and only move in again when the target gets past 24m
+- after a raid they walk away, unless they've just been shot
+- if a player shoots within ~30m of a bandit while aiming his way (within ~25 degrees, or within 3m of the line of fire), the bandit starts shooting back at that player, even if the shot missed; an extreme bandit brings his gang with him
+
+
+
+---
+
+
+after killing any player or npc you can collect their money by walking up to them and pressing interact 'E' on their body (only after implementing inventory)
