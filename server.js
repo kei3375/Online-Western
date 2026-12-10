@@ -15,7 +15,7 @@ const ROOT = __dirname;
 
 // Only these files are served: the page, the packed model bundle it loads (see build-assets.js),
 // and the lists of names it suggests
-const ALLOWED = new Set(['/index.html', '/assets.bin', '/man-names.txt', '/women-names.txt']);
+const ALLOWED = new Set(['/index.html', '/assets.bin', '/assets/man-names.txt', '/assets/women-names.txt']);
 const TYPES = { '.html': 'text/html; charset=utf-8', '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8' };
 
 const server = http.createServer((req, res) => {

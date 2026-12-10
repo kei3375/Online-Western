@@ -1,2 +1,1 @@
-- make backup with date and time in its name
-- when bandit is in mode in which he's changing directions frequently he shouldn't be running, he shouldn't be running all the time without a reason
+- replace eagle sound with ./assets/sounds/eagle.mp3

@@ -20,7 +20,7 @@ A browser shooter with a first- or third-person view, set in a Wild West town, w
 |---|---|
 | `W` `A` `S` `D` | move |
 | mouse | look around |
-| `Shift` | sprint (forward, sideways, diagonally; not backwards) |
+| `Shift` | sprint (forward, sideways, diagonally; backwards too in 3rd person view) |
 | `Space` | jump |
 | `C` / left `Ctrl` | crouch |
 | `Tab` | draw / holster the revolver |
@@ -28,8 +28,11 @@ A browser shooter with a first- or third-person view, set in a Wild West town, w
 | **left mouse button** | shoot (the first click draws the gun) |
 | `R` | reload (6 rounds) |
 | `V` | switch between 1st and 3rd person view |
-| `E` | search a body, pick up a money pouch or the eagle, trade with the merchant, give money to another player |
+| `E` | pitch a tent you're carrying, search a body, pick up a money pouch or the eagle, trade with the merchant, give money to another player |
 | `Q` | satchel (inventory); `Q` or `Esc` closes the satchel, the merchant window and the pause menu |
+| `1`–`9` | use the item on that slot of your bar (hat, field glasses, compass, tent) |
+| `Enter` | chat: type a message and press `Enter`; only players within 15 m hear it (`Esc` cancels) |
+| `F` | tear down a tent you're standing next to (yours or anyone's) |
 | `Esc` | pause (there you can change your name and character, or click **Die and start over** to die and start again); `Esc` again (or `Q`) returns to the game. `Esc` in the satchel or at the merchant closes the window and goes straight back to the game, without pausing. If the browser doesn't give the mouse back right away, "Click to look around" appears in the middle: one click restores looking around |
 
 On the start screen you choose a character: **Cowboy** (Joe) or **Cowgirl** (Erika). Other players see the character you chose, and you can change it in the pause menu (`Esc`). Then you enter your name. A random western name is filled in (Tex, Butch, Rusty…, or for Cowgirl: Annie, Belle, Calamity…), which you can accept or change; 16 characters at most. The **Ride in** button unlocks only once all models have loaded.
@@ -51,7 +54,13 @@ Everything below is run by the game server (`town.js`), so it works only with `n
 
 - **Money:** everyone starts with $0. Whoever dies leaves all their cash by the body; the killer (or anyone) takes it with `E`. When a player rejoins or leaves, the money stays on the ground as a pouch for 5 minutes.
 - **Satchel (`Q`):** a 9×9 grid in RDR2 style, with your money at the top (money takes no space). Items of the same kind share one slot (e.g. several eagles). With a full satchel you can't pick up a new kind of item.
-- **Hats:** bought from the merchant: white ($15), red ($20), black ($25). Clicking one in the satchel puts it on; clicking again takes it off (back to the plain brown one). Other players see the colour.
+- **Hats:** bought from the merchant: white ($15), red ($20), black ($25), blue ($20), green ($20), purple ($30), pink ($30), rainbow ($75). Clicking one in the satchel (or pressing its `1`–`9` key) puts it on; again takes it off (back to the plain brown one). Other players see the colour.
+- **Bar (`1`–`9`):** the top row of the satchel. Hats, field glasses, compass and tent can go there, only by your choice: drag an item onto a slot, or point at it and press a number key (new items always go into the satchel, never onto the bar by themselves). Dragging an item back into the satchel takes it off the bar. While playing, the number keys use the items on it; the bar itself is not shown on screen, only in the satchel.
+- **Dropping items:** right-click an item in the satchel drops one, `Shift`+right-click drops the whole stack, and dragging it out of the satchel window drops the stack too. It lands in front of you in the same bag a body's money turns into, and anyone can pick it up with `E` within 5 minutes. Nothing is dropped when you die (only money).
+- **Field glasses ($100):** their key takes them out (the gun goes away). Hold the right mouse button to look through them, and scroll to zoom further in or out. Left click or `Tab` puts them away and draws the gun.
+- **Compass ($75):** its key shows or hides a compass strip at the top of the screen with N, E, S, W and the points between them (north is the -z direction of the map).
+- **Tent ($200):** its key (or a click in the satchel) makes you carry it: the gun and field glasses go away, and a see-through tent shows where it will stand, 3 m in front of you with the door towards you (red where it can't go: in or against a building, or within 4 m of someone else's tent). `E` pitches it there; the key again, `Tab` or a click puts it away. A pitched tent is used up. After dying (or Die and start over) you wake up at its door until it is torn down. Anyone can tear it down with `F`. One tent per player: pitching a new one takes your old one down (the `E` prompt warns you). When its owner leaves the game, the tent stays for 5 minutes.
+- **Chat:** `Enter`, heard by players within 15 m (at most one message every half second, 120 characters).
 - **Eagle:** a downed eagle is picked up with `E` (one player only) and sold to the merchant for $8.
 - **Giving money:** `E` next to another living player (within about 2.5 m) opens the "Give money" window: quick amounts $1, $5, $10, $50, "All", or your own amount, then **Give** (or Enter). Both players get a message. The window closes by itself when the other player walks away or dies.
 - **"MOST WANTED" leaderboard** on the left: most kills (players and NPCs), then most money. The data lives only in server memory: a server restart clears it.
@@ -60,10 +69,10 @@ Everything below is run by the game server (`town.js`), so it works only with `n
 
 NPC bodies use the same hit rules as players (head, heart, thigh, arm…).
 
-- **7 townsfolk:** walk around town, have names from `man-names.txt` / `women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. Killing a townsperson plays the honor-loss sound; after 10–15 s a new one appears in town.
+- **7 townsfolk:** walk around town, have names from `assets/man-names.txt` / `assets/women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. Killing a townsperson plays the honor-loss sound; after 10–15 s a new one appears in town.
 - **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles, sells hats. After death (carries nothing) a new one arrives after 10–15 s.
 - **Bandits:** three, roaming outside town; a bounty ($10–100) and a name above the head, black hat. 9 in 10 are men. Now and then they raid someone in town (a player or a townsperson); a player outside town is attacked much more often. They aim quite well: up close they hit about 80% of the time, from afar less often (40% at least). For killing a bandit the bounty goes straight to your money, and $2–50 more is left by the body to take. A killed bandit never comes back: after 10–20 s a brand-new one appears (new name, character and bounty), and the server never reuses the names of killed bandits.
-- **Extreme bandits (the gang):** six, far from town (150–280 m from the centre). Bounty from $1 to $500, $2–50 by the body. They stick together: when walking they usually head towards the rest of the gang, and a new one usually appears next to the others. They don't raid the town, but they shoot at a player who comes within about 45 m. Whoever shoots one (even killing it with one shot) has the rest of the gang nearby (about 60 m) on their back. They don't chase a player back towards town. They don't respawn one by one, only as a whole gang: when the gang is beaten, six brand-new ones appear 30–60 s later at a new camp (at least 120 m from players). The gang is beaten when all are dead, or 1–2 are left and either they ran more than 60 m from where the last one fell, or only two have been left for a minute; those survivors join the new gang, so there are always six.
+- **Extreme bandits (the gang):** while no player is within 50 m of any of them, grey smoke rises from their camp, so you can find them from afar. Six, far from town (150–280 m from the centre). Bounty from $1 to $500, $2–50 by the body. They stick together: when walking they usually head towards the rest of the gang, and a new one usually appears next to the others. They don't raid the town, but they shoot at a player who comes within about 45 m. Whoever shoots one (even killing it with one shot) has the rest of the gang nearby (about 60 m) on their back. They don't chase a player back towards town. They don't respawn one by one, only as a whole gang: when the gang is beaten, six brand-new ones appear 30–60 s later at a new camp (at least 120 m from players). The gang is beaten when all are dead, or 1–2 are left and either they ran more than 60 m from where the last one fell, or only two have been left for a minute; those survivors join the new gang, so there are always six.
 - **Bandit movement:** they run only for a reason: a straight path to someone more than 30 m away, or a fresh wound (last 6 s). Otherwise they walk (during a chase with the gun drawn). After a sharp turn they walk for a moment, and they go around a building on one chosen side. They shoot standing still within 18 m and move on only when the target goes more than 24 m away. After a raid they walk away calmly, unless they've been shot.
 - **Shooting towards a bandit:** when a player fires within about 30 m of a bandit (regular or gang), aiming his way (within about 25° or 3 m of the line of fire), the bandit starts shooting at that player, even if the shot missed.
 
@@ -126,9 +135,10 @@ index.html          the whole game (Three.js 0.160 from the unpkg CDN): world, c
                     weapon, sounds, combat, networking
 server.js           Node server: serves index.html, assets.bin and the name lists, relays player messages (/ws)
 town.js             the server-run town: NPCs, money, satchels, loot, eagle, leaderboard
-man-names.txt       men's names (suggestions for players and NPC names)
-women-names.txt     women's names
-build-assets.js     packs the models and the sound into assets.bin
+assets/man-names.txt    men's names (suggestions for players and NPC names)
+assets/women-names.txt  women's names
+sources.txt         where every model, animation, sound and library comes from
+build-assets.js     packs the models and the sound from assets/ into assets.bin
 assets.bin          packed models (generated, ~77 MB)
 package.json        dependency: ws
 npcs.txt            NPC specification
@@ -140,13 +150,13 @@ todo.txt, ideas.txt task list and ideas
 Not in the repository (kept only locally, see `.gitignore`):
 
 ```
-models/             source models (licence forbids sharing them as files)
+assets/models/      source models (licence forbids sharing them as files)
   joe.fbx             Joe from Mixamo (with textures, ~53 MB)
   erika.fbx           Erika from Mixamo (Cowgirl); Joe's animations are retargeted to her in code,
                       and her quiver of arrows is cut out on load
   anims/*.fbx         Mixamo animations (12 are used, see below)
   revolver/           CC0 revolver (loafbrr, OpenGameArt): GLTF with embedded textures
-sounds/low.mp3      honor-loss sound (packed into assets.bin)
+assets/sounds/low.mp3  honor-loss sound (packed into assets.bin)
 backups/            .rar backups
 node_modules/       installed by npm install
 ```
@@ -162,7 +172,7 @@ The server serves no model files, only a single bundle:
 
 This protects against simply downloading the files, not against a determined reverse engineer. Typical Unity or Unreal games are protected at about the same level.
 
-**After any change to the models or the animation list** (needs the local `models/` and `sounds/` folders):
+**After any change to the models or the animation list** (needs the local `assets/models/` and `assets/sounds/` folders):
 
 ```powershell
 node build-assets.js
@@ -236,6 +246,6 @@ Backups of the server folder are in `~/backups/` on the VPS.
 
 - **Characters and animations:** Mixamo (Adobe). They may be used in games, but the model and animation files themselves may not be shared, which is why only the scrambled `assets.bin` is published and served.
 - **Revolver:** CC0 (public domain), by loafbrr, OpenGameArt.
-- **Honor-loss sound** (`sounds/low.mp3`): third-party sound, not licensed by this project.
+- **Honor-loss sound** (`assets/sounds/low.mp3`): third-party sound, not licensed by this project.
 - **The rest of the world** is built in code, and the other sounds are synthesized with Web Audio: buildings, terrain, cacti, barrels, tumbleweeds, the eagle, the sky.
 - **Libraries:** Three.js 0.160 (MIT, from the unpkg CDN) and `ws` (MIT).

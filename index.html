@@ -104,6 +104,9 @@
   .panel .phint { margin-top: 10px; font-size: 13px; color: #b8a888; text-align: right; }
   .panel .pinfo { margin-top: 10px; min-height: 38px; font-size: 14px; color: #d8caa9; }
   .panel .pinfo b { color: #f3e6c8; }
+  /* the satchel keeps its size whatever the item text, so it never jumps under the mouse */
+  #sat-info, #satchel .phint { width: 490px; box-sizing: border-box; }
+  #sat-info { height: 76px; overflow: hidden; }
   .grid { display: grid; grid-template-columns: repeat(9, 50px); gap: 5px; }
   .slot {
     width: 50px; height: 50px; position: relative; box-sizing: border-box;
@@ -115,7 +118,21 @@
   .slot.on { border: 2px solid #d9b36a; box-shadow: inset 0 0 10px rgba(217,179,106,0.45); }
   .slot img { width: 100%; height: 100%; display: block; }
   .slot .count { position: absolute; right: 3px; bottom: 1px; font: bold 13px Georgia, serif; color: #f6ecd6; text-shadow: 0 1px 2px #000; }
-  #shop-body { min-width: 430px; }
+  #shop-body { min-width: 430px; max-height: 62vh; overflow-y: auto; padding-right: 6px; scrollbar-color: rgba(214,190,150,0.45) rgba(0,0,0,0.3); scrollbar-width: thin; }
+  .barrow { display: grid; grid-template-columns: repeat(9, 50px); gap: 5px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid rgba(214,190,150,0.25); }
+  .slot .key { position: absolute; left: 3px; top: 1px; font: bold 11px Georgia, serif; color: #d9b36a; text-shadow: 0 1px 2px #000; }
+  .slot.over { border-color: #f3e6c8; box-shadow: inset 0 0 12px rgba(243,230,200,0.5); }
+  #compass { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 1; pointer-events: none; display: none; border-radius: 4px; }
+  #glasses-view { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; display: none; }
+  #chat { position: fixed; left: 14px; bottom: 68px; width: 440px; z-index: 1; pointer-events: none; font: 15px Georgia, serif; color: #f1e6cf; text-shadow: 0 1px 3px rgba(10,5,2,0.95); }
+  #chat div { margin-top: 3px; transition: opacity 0.8s; }
+  #chat b { color: #e8c15a; }
+  #chat .mine b { color: #9fd3a0; }
+  #chatbox { position: fixed; left: 12px; bottom: 30px; z-index: 4; display: none; }
+  #chatbox input {
+    width: 420px; font: 15px Georgia, serif; padding: 5px 9px; color: #f3e6c8; outline: none;
+    background: rgba(16,10,6,0.82); border: 1px solid rgba(214,190,150,0.5); border-radius: 3px;
+  }
   .srow { display: grid; grid-template-columns: 44px 1fr 52px auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid rgba(214,190,150,0.12); }
   .srow img { width: 44px; height: 44px; }
   .srow .sname em { display: block; font-size: 12px; color: #b8a888; font-style: normal; }
@@ -169,6 +186,7 @@
     <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> move &nbsp;·&nbsp; Mouse look &nbsp;·&nbsp; <kbd>Shift</kbd> sprint &nbsp;·&nbsp; <kbd>Space</kbd> jump &nbsp;·&nbsp; <kbd>C</kbd> crouch</div>
     <div><kbd>Tab</kbd> draw / holster revolver &nbsp;·&nbsp; hold <kbd>Right click</kbd> aim &nbsp;·&nbsp; <kbd>Left click</kbd> shoot &nbsp;·&nbsp; <kbd>R</kbd> reload</div>
     <div><kbd>E</kbd> loot / pick up / trade / give money &nbsp;·&nbsp; <kbd>Q</kbd> satchel &nbsp;·&nbsp; <kbd>V</kbd> 1st / 3rd person &nbsp;·&nbsp; <kbd>Esc</kbd> pause &nbsp;·&nbsp; 🔊 sound on</div>
+    <div><kbd>1</kbd>–<kbd>9</kbd> use the items on your bar &nbsp;·&nbsp; <kbd>Enter</kbd> chat (heard within 15 m) &nbsp;·&nbsp; <kbd>F</kbd> tear down a tent</div>
     <div id="loading" style="margin-top:10px;opacity:0.8">Loading cowboy…</div>
   </div>
 </div>
@@ -181,9 +199,10 @@
 <div id="board"></div>
 <div id="satchel" class="panel">
   <div class="ptitle">Satchel<span class="pmoney" id="sat-money"></span></div>
+  <div class="barrow" id="sat-bar"></div>
   <div class="grid" id="sat-grid"></div>
   <div class="pinfo" id="sat-info">&nbsp;</div>
-  <div class="phint"><kbd>Q</kbd> close</div>
+  <div class="phint">Drag to the top row or point and press <kbd>1</kbd>–<kbd>9</kbd> to put an item on your bar &nbsp;·&nbsp; right-click drops one (<kbd>Shift</kbd> all) &nbsp;·&nbsp; <kbd>Q</kbd> close</div>
 </div>
 <div id="shop" class="panel">
   <div class="ptitle">General Store<span class="pmoney" id="shop-money"></span></div>
@@ -203,6 +222,17 @@
 </div>
 <div id="death"><div class="word">death</div><button id="rejoin">Rejoin</button></div>
 <div id="hud"></div>
+<canvas id="compass" width="380" height="46"></canvas>
+<svg id="glasses-view" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <filter id="gblur"><feGaussianBlur stdDeviation="1.2"/></filter>
+    <mask id="gmask"><rect x="-200" y="-200" width="560" height="490" fill="white"/>
+      <g filter="url(#gblur)" fill="black"><circle cx="63" cy="45" r="31"/><circle cx="97" cy="45" r="31"/></g></mask>
+  </defs>
+  <rect x="-200" y="-200" width="560" height="490" fill="#050302" mask="url(#gmask)"/>
+</svg>
+<div id="chat"></div>
+<div id="chatbox"><input id="chat-input" maxlength="120" spellcheck="false" autocomplete="off" placeholder="Say something (Enter to send, Esc to cancel)"></div>
 
 <script type="importmap">
 { "imports": {
@@ -572,9 +602,46 @@ function makeHat(color = 0x6e4a2a) {
 }
 
 // Hat colours: the plain brown everyone starts with, the merchant's hats, his own blue one, the bandit's black
-const HAT_COLORS = { default: 0x6e4a2a, hat_white: 0xe6dfcf, hat_red: 0x8c1d18, hat_black: 0x1f1d1c, hat_blue: 0x23457e };
+const HAT_COLORS = {
+  default: 0x6e4a2a, hat_white: 0xe6dfcf, hat_red: 0x8c1d18, hat_black: 0x1f1d1c, hat_blue: 0x23457e,
+  hat_green: 0x2f5a2a, hat_purple: 0x5b2a78, hat_pink: 0xd77fa6, hat_rainbow: 0xffffff,
+};
+let rainbowMap = null;
+function rainbowTex() {                  // the colours run once round the hat
+  if (rainbowMap) return rainbowMap;
+  const c = document.createElement('canvas'); c.width = 256; c.height = 4;
+  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 256, 0);
+  for (let i = 0; i <= 6; i++) gr.addColorStop(i / 6, `hsl(${i * 60}, 78%, 50%)`);
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 4);
+  rainbowMap = new THREE.CanvasTexture(c); rainbowMap.colorSpace = THREE.SRGBColorSpace;
+  return rainbowMap;
+}
 function setHatColor(hat, key) {
-  if (hat && hat.userData.felt) hat.userData.felt.color.setHex(HAT_COLORS[key] || HAT_COLORS.default);
+  if (!hat || !hat.userData.felt) return;
+  const m = hat.userData.felt, rainbow = key === 'hat_rainbow';
+  m.color.setHex(rainbow ? 0xffffff : HAT_COLORS[key] || HAT_COLORS.default);
+  if (!!m.map !== rainbow) { m.map = rainbow ? rainbowTex() : null; m.needsUpdate = true; }
+}
+
+// Field glasses held up in front of the first-person camera (looking through them shows the black frame instead)
+const fpGlasses = new THREE.Group();
+{
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1d1a17, roughness: 0.5, metalness: 0.4 });
+  const brass = new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.35, metalness: 0.8 });
+  for (const side of [-1, 1]) {
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.11, 16), metal);
+    tube.rotation.x = Math.PI / 2; tube.position.set(side * 0.034, 0, 0);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 8, 18), brass);
+    rim.position.set(side * 0.034, 0, -0.056);
+    fpGlasses.add(tube, rim);
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 0.03), brass);
+  fpGlasses.add(bridge);
+  fpGlasses.position.set(0.08, -0.17, -0.36);
+  fpGlasses.scale.setScalar(0.75);
+  fpGlasses.rotation.x = 0.25;
+  fpGlasses.visible = false;
+  camera.add(fpGlasses);
 }
 
 // First-person hat: attached to the camera so the brim peeks in at the top of the view
@@ -1384,6 +1451,8 @@ const keys = new Set();
 let yaw = 0, pitch = 0, locked = false, thirdPerson = false;
 let crouching = false, crouchT = 0;
 let hipAim = 0, equipped = false, equipT = 0, aiming = false, aimT = 0, ammo = 6, reloading = 0, shotCooldown = 0, recoil = 0, reloadT = 0;
+let glassesUp = false, zooming = false, glassFov = 15, compassOn = false;   // field glasses in hand / looking through them
+let tentHeld = false;                     // carrying the tent, ready to pitch it with E
 
 // Joining: pick a name (a western one is suggested) and ride in; the button only unlocks once every model has loaded
 const nameInput = document.getElementById('name'), joinBtn = document.getElementById('join');
@@ -1438,8 +1507,9 @@ document.addEventListener('pointerlockchange', () => {
   if (locked) { setClickToResume(false); overlay.style.display = 'none'; }
   else {
     unlockedAt = performance.now();
-    keys.clear(); aiming = false;
-    if (!combat.dead && !uiOpen) pauseGame();    // Esc while playing: the pause menu
+    keys.clear(); aiming = false; zooming = false;
+    if (uiOpen === 'chatbox') closePanel();       // Esc while typing: the message is dropped
+    else if (!combat.dead && !uiOpen) pauseGame();    // Esc while playing: the pause menu
   }
   restartBtn.hidden = !joined || combat.dead;
 });
@@ -1451,14 +1521,19 @@ document.addEventListener('mousedown', e => {
 });
 document.addEventListener('mousemove', e => {
   if (!locked) return;
-  const sens = 0.0022 * (aiming ? 0.7 : 1);
+  const sens = 0.0022 * (aiming ? 0.7 : 1) * (zooming && glassesUp ? camera.fov / 75 : 1);
   yaw -= e.movementX * sens;
   pitch -= e.movementY * sens;
   pitch = Math.max(-Math.PI / 2 + 0.01, Math.min(Math.PI / 2 - 0.01, pitch));
 });
 // Left click fires (or draws the gun), hold right click to aim
 document.addEventListener('mousedown', e => {
-  if (!locked || combat.dead) return;
+  if (!locked || combat.dead || uiOpen) return;
+  if (tentHeld) holdTent(false);
+  if (glassesUp) {                                 // field glasses up: right click looks through them,
+    if (e.button === 2) { zooming = true; return; }
+    if (e.button === 0) setGlasses(false);         // left click puts them away and goes for the gun
+  }
   if (e.button === 0) {
     if (!equipped) toggleEquip();                  // first click draws the gun
     else shoot();
@@ -1468,7 +1543,11 @@ document.addEventListener('mousedown', e => {
     aiming = true; sfx.aim();
   }
 });
-document.addEventListener('mouseup', e => { if (e.button === 2) aiming = false; });
+document.addEventListener('mouseup', e => { if (e.button === 2) { aiming = false; zooming = false; } });
+// scrolling while looking through the field glasses zooms further in or out
+addEventListener('wheel', e => {
+  if (glassesUp && zooming) glassFov = Math.max(4, Math.min(35, glassFov * (e.deltaY > 0 ? 1.18 : 1 / 1.18)));
+}, { passive: true });
 document.addEventListener('contextmenu', e => e.preventDefault());
 function toggleEquip() {
   if (reloading > 0 || !rig.ready) return;
@@ -1485,7 +1564,12 @@ addEventListener('keydown', e => {
       if (performance.now() - unlockedAt > 250) { e.preventDefault(); resumeGame(); }   // not the Esc that just opened it
       return;
     }
-    if (clickToResume) { pauseGame(); return; }
+    if (clickToResume) { if (performance.now() - unlockedAt > 250) pauseGame(); return; }   // (not the Esc that just closed the chat)
+  }
+  if (uiOpen === 'satchel' && /^Digit[1-9]$/.test(e.code) && satHover) {   // put the item under the mouse on that slot
+    e.preventDefault();
+    if (usable(satHover)) net.send({ t: 'bar', slot: Number(e.code[5]) - 1, item: satHover });
+    return;
   }
   if (uiOpen) {
     if (e.code === 'KeyQ' || e.code === 'Escape' || (e.code === 'KeyE' && (uiOpen === 'shop' || uiOpen === 'give'))) { e.preventDefault(); closePanel(); }
@@ -1497,8 +1581,11 @@ addEventListener('keydown', e => {
   const playing = locked || clickToResume;
   if (playing && e.code === 'KeyQ' && joined && net.online()) openPanel('satchel');
   if (playing && e.code === 'KeyE' && action) action.go();
+  if (playing && e.code === 'KeyF' && tentAction) tentAction.go();
+  if (playing && e.code === 'Enter' && joined && net.online()) { e.preventDefault(); openChat(); return; }
+  if (playing && /^Digit[1-9]$/.test(e.code)) useItem(townState.me.bar[Number(e.code[5]) - 1]);
   if (e.code === 'KeyV') thirdPerson = !thirdPerson;
-  if (e.code === 'Tab') toggleEquip();
+  if (e.code === 'Tab') { if (glassesUp) setGlasses(false); if (tentHeld) holdTent(false); toggleEquip(); }
   if (e.code === 'KeyR' && equipped && reloading <= 0 && ammo < 6) {
     reloading = 1.5; aiming = false;
     sfx.reload();
@@ -1579,7 +1666,7 @@ function showFlash(at) {
 const NAMES = ['Tex', 'Slim', 'Dusty', 'Hank', 'Wyatt', 'Doc', 'Butch', 'Jesse', 'Cody', 'Rusty', 'Zeke', 'Boone'];
 const NAMES_F = ['Annie', 'Belle', 'Calamity', 'Pearl', 'Dolly', 'Ruby', 'Daisy', 'Hattie', 'Etta', 'Lottie', 'Josie', 'Clementine'];
 // What the town server tells this player: their money, kills and satchel, money lying about, the leaderboard
-const townState = { me: { money: 0, kills: 0, inv: {}, hat: null }, loots: [], board: [] };
+const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [] };
 const net = (() => {
   const id = Math.random().toString(36).slice(2, 10);
   const nameOf = (pid, kind = 'joe') => {
@@ -1929,7 +2016,7 @@ function die(gaveUp = false) {
   combat.dead = true;
   closePanel(false);
   overlay.style.display = 'none'; restartBtn.hidden = true;
-  aiming = false; crouching = false; keys.clear();
+  aiming = false; crouching = false; keys.clear(); glassesUp = false; zooming = false; tentHeld = false;
   bleedoutEl.style.opacity = 0; bleedEl.style.opacity = 0;
   document.querySelectorAll('.caption').forEach(e => e.remove());
   deathEl.style.display = 'flex';
@@ -1968,13 +2055,23 @@ document.getElementById('rejoin').addEventListener('click', rejoin);
 }
 
 // ---------- The town: messages from the server, money bags, E to interact, satchel, shop, leaderboard ----------
-const HAT_PRICES = { hat_white: 15, hat_red: 20, hat_black: 25 }, EAGLE_PRICE = 8;
+// what the merchant sells (the server keeps the same list)
+const SHOP_PRICES = {
+  hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
+  glasses: 100, compass: 75, tent: 200,
+}, EAGLE_PRICE = 8;
+const HAT_INFO = 'Click (or press its 1-9 key) to wear it; again to take it off.';
 const ITEMS = {
   eagle: { name: 'Bald eagle', info: `Sell it to the merchant at the general store for $${EAGLE_PRICE}.` },
-  hat_white: { name: 'White hat', info: 'Click to wear it; click again to take it off.' },
-  hat_red: { name: 'Red hat', info: 'Click to wear it; click again to take it off.' },
-  hat_black: { name: 'Black hat', info: 'Click to wear it; click again to take it off.' },
+  hat_white: { name: 'White hat', info: HAT_INFO }, hat_red: { name: 'Red hat', info: HAT_INFO },
+  hat_black: { name: 'Black hat', info: HAT_INFO }, hat_blue: { name: 'Blue hat', info: HAT_INFO },
+  hat_green: { name: 'Green hat', info: HAT_INFO }, hat_purple: { name: 'Purple hat', info: HAT_INFO },
+  hat_pink: { name: 'Pink hat', info: HAT_INFO }, hat_rainbow: { name: 'Rainbow hat', info: HAT_INFO },
+  glasses: { name: 'Field glasses', info: 'Press its 1-9 key (or click) to take them out; hold right click to look through them, scroll to zoom.' },
+  compass: { name: 'Compass', info: 'Press its 1-9 key (or click) to show or hide the compass at the top of the screen.' },
+  tent: { name: 'Tent', info: 'Press its 1-9 key (or click) to carry it, then E to pitch it in front of you. You wake up there after dying until someone tears it down (F). One tent each: a new one takes the old one down.' },
 };
+const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent');
 const iconCache = {};
 function itemIcon(key) {               // drawn once, as a little picture for the satchel and shop
   if (iconCache[key]) return iconCache[key];
@@ -1987,8 +2084,26 @@ function itemIcon(key) {               // drawn once, as a little picture for th
     g.fillStyle = '#f2eee4'; g.beginPath(); g.arc(32, 21, 6, 0, Math.PI * 2); g.fill();
     g.beginPath(); g.moveTo(26, 47); g.lineTo(32, 58); g.lineTo(38, 47); g.closePath(); g.fill();
     g.fillStyle = '#e2b23a'; g.beginPath(); g.moveTo(30, 16); g.lineTo(34, 16); g.lineTo(32, 11); g.closePath(); g.fill();
+  } else if (key === 'glasses') {
+    g.fillStyle = '#2a2420'; g.strokeStyle = '#c49a48'; g.lineWidth = 3;
+    for (const x of [21, 43]) { g.fillRect(x - 9, 18, 18, 30); g.beginPath(); g.ellipse(x, 48, 10, 5, 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
+    g.fillStyle = '#c49a48'; g.fillRect(28, 26, 8, 6);
+  } else if (key === 'compass') {
+    g.fillStyle = '#b38b42'; g.beginPath(); g.arc(32, 34, 24, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#efe6cf'; g.beginPath(); g.arc(32, 34, 19, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#b38b42'; g.fillRect(29, 6, 6, 6);
+    g.fillStyle = '#b3261e'; g.beginPath(); g.moveTo(32, 17); g.lineTo(36, 34); g.lineTo(28, 34); g.closePath(); g.fill();
+    g.fillStyle = '#333'; g.beginPath(); g.moveTo(32, 51); g.lineTo(36, 34); g.lineTo(28, 34); g.closePath(); g.fill();
+  } else if (key === 'tent') {
+    g.fillStyle = '#d8c7a0'; g.beginPath(); g.moveTo(4, 54); g.lineTo(32, 12); g.lineTo(60, 54); g.closePath(); g.fill();
+    g.fillStyle = '#4a3a26'; g.beginPath(); g.moveTo(24, 54); g.lineTo(32, 26); g.lineTo(40, 54); g.closePath(); g.fill();
+    g.strokeStyle = '#5a4630'; g.lineWidth = 2; g.beginPath(); g.moveTo(32, 12); g.lineTo(32, 6); g.stroke();
   } else {
-    const col = '#' + (HAT_COLORS[key] || HAT_COLORS.default).toString(16).padStart(6, '0');
+    let col = '#' + (HAT_COLORS[key] || HAT_COLORS.default).toString(16).padStart(6, '0');
+    if (key === 'hat_rainbow') {
+      col = g.createLinearGradient(6, 0, 58, 0);
+      for (let i = 0; i <= 6; i++) col.addColorStop(i / 6, `hsl(${i * 60}, 78%, 50%)`);
+    }
     g.fillStyle = col; g.strokeStyle = 'rgba(0,0,0,0.5)'; g.lineWidth = 1.5;
     g.beginPath(); g.ellipse(32, 44, 27, 8, 0, 0, Math.PI * 2); g.fill(); g.stroke();
     g.beginPath(); g.moveTo(18, 44); g.quadraticCurveTo(16, 18, 26, 17); g.quadraticCurveTo(32, 22, 38, 17); g.quadraticCurveTo(48, 18, 46, 44); g.closePath(); g.fill(); g.stroke();
@@ -2022,11 +2137,20 @@ function syncBags() {
 
 function townMessage(m) {
   switch (m.t) {
-    case 'npcs': net.syncNpcs(m.l); break;
+    case 'npcs':
+      net.syncNpcs(m.l);
+      smokeAt = Array.isArray(m.smoke) ? new THREE.Vector3().fromArray(m.smoke) : null;
+      break;
     case 'loots': townState.loots = m.l; syncBags(); break;
+    case 'tents': townState.tents = m.l; syncTents(); break;
+    case 'chat': addChat(m.name, m.text, m.from === net.id); break;
     case 'me':
       townState.me = m;
+      if (!Array.isArray(m.bar)) m.bar = [];
       setHatColor(rig.hat, m.hat); setHatColor(fpHat, m.hat);
+      if (glassesUp && !(m.inv.glasses > 0)) setGlasses(false);    // sold or dropped
+      if (compassOn && !(m.inv.compass > 0)) compassOn = false;
+      if (tentHeld && !(m.inv.tent > 0)) tentHeld = false;
       renderPanels();
       break;
     case 'board': townState.board = m.rows; renderBoard(); break;
@@ -2062,6 +2186,15 @@ const townSend = m => net.send(Object.assign(m, { p: [pos.x, pos.y, pos.z].map(v
 const promptEl = document.getElementById('prompt');
 function findAction() {
   if (!joined || combat.dead || !net.online() || uiOpen) return null;
+  if (tentHeld) {
+    const sp = tentSpot();
+    if (!sp.ok) return { label: "Can't pitch the tent here", go: () => {} };
+    const old = townState.tents.some(t => t.owner === net.id);
+    return {
+      label: old ? 'Pitch your tent here (your old one comes down)' : 'Pitch your tent here',
+      go: () => { townSend({ t: 'use', item: 'tent', at: [sp.x, sp.z].map(v => Math.round(v * 1000) / 1000), ry: Math.round(sp.ry * 1000) / 1000 }); holdTent(false); },
+    };
+  }
   let best = null, bestD = Infinity;
   const consider = (d, a) => { if (d < bestD) { bestD = d; best = a; } };
   const dist = p => Math.hypot(p[0] - pos.x, p[2] - pos.z);
@@ -2078,7 +2211,8 @@ function findAction() {
   }
   for (const l of townState.loots) {
     const d = dist(l.p);
-    if (d < 2.3) consider(d, { label: l.body ? `Search the body ($${l.amount})` : `Pick up $${l.amount}`, go: () => townSend({ t: 'loot', lid: l.id }) });
+    const what = l.item ? `${(ITEMS[l.item] || { name: l.item }).name}${l.n > 1 ? ' ×' + l.n : ''}` : `$${l.amount}`;
+    if (d < 2.3) consider(d, { label: l.body ? `Search the body ($${l.amount})` : `Pick up ${what}`, go: () => townSend({ t: 'loot', lid: l.id }) });
   }
   if (eagleState.mode === 'down') {
     const d = dist(eagleBird.position.toArray());
@@ -2086,12 +2220,29 @@ function findAction() {
   }
   return best;
 }
+// F next to a tent tears it down
+let tentAction = null;
+function findTentAction() {
+  if (!joined || combat.dead || !net.online() || uiOpen) return null;
+  let best = null, bestD = 2.8;
+  for (const t of townState.tents) {
+    const d = Math.hypot(t.p[0] - pos.x, t.p[2] - pos.z);
+    if (d < bestD) { bestD = d; best = t; }
+  }
+  if (!best) return null;
+  const t = best;
+  return { label: t.owner === net.id ? 'Tear down your tent' : `Tear down ${t.name || 'someone'}'s tent`, go: () => townSend({ t: 'tear', tid: t.id }) };
+}
 function updateTownUi() {
   action = findAction();
-  const text = action ? action.label : '';
+  tentAction = findTentAction();
+  const lines = [];
+  if (action) lines.push(`<kbd>E</kbd>${escapeHtml(action.label)}`);
+  if (tentAction) lines.push(`<kbd>F</kbd>${escapeHtml(tentAction.label)}`);
+  const text = lines.join('<br>');
   if (promptEl.dataset.text !== text) {
     promptEl.dataset.text = text;
-    promptEl.innerHTML = text ? `<kbd>E</kbd>${escapeHtml(text)}` : '';
+    promptEl.innerHTML = text;
     promptEl.style.display = text ? 'block' : 'none';
   }
   if (uiOpen === 'give' && (!giveTo || !giveTo.net || giveTo.net.dead || !net.playerList().includes(giveTo) ||
@@ -2111,8 +2262,9 @@ function openPanel(which) {
 function closePanel(relock = true) {
   if (!uiOpen) return;
   document.getElementById(uiOpen).style.display = 'none';
-  uiOpen = null; shopMerchant = null; giveTo = null;
-  if (!relock || combat.dead) return;
+  if (uiOpen === 'chatbox') chatInput.blur();
+  uiOpen = null; shopMerchant = null; giveTo = null; satHover = null;
+  if (!relock || combat.dead || locked) return;
   resumeGame();
 }
 function openShop(r) { shopMerchant = r; openPanel('shop'); }
@@ -2126,12 +2278,13 @@ function renderPanels() {
   const me = townState.me;
   if (uiOpen === 'satchel') {
     document.getElementById('sat-money').textContent = '$' + me.money;
-    const keysHeld = Object.keys(me.inv).filter(k => me.inv[k] > 0);
+    // the top row is the 1-9 bar; the grid below holds everything else
+    let bar = '';
+    for (let i = 0; i < 9; i++) bar += slotHtml(me.bar[i], i);
+    document.getElementById('sat-bar').innerHTML = bar;
+    const keysHeld = Object.keys(me.inv).filter(k => me.inv[k] > 0 && !me.bar.includes(k));
     let html = '';
-    for (let i = 0; i < 81; i++) {
-      const k = keysHeld[i];
-      html += k ? `<div class="slot full${me.hat === k ? ' on' : ''}" data-item="${k}"><img src="${itemIcon(k)}" alt=""><span class="count">${me.inv[k] > 1 ? me.inv[k] : ''}</span></div>` : '<div class="slot"></div>';
-    }
+    for (let i = 0; i < 81; i++) html += slotHtml(keysHeld[i], -1);
     document.getElementById('sat-grid').innerHTML = html;
   }
   if (uiOpen === 'give') {
@@ -2149,26 +2302,233 @@ function renderPanels() {
       <div class="srow"><img src="${itemIcon('eagle')}" alt=""><span class="sname">Bald eagle<em>you have ${eagles}</em></span><span class="sprice">$${EAGLE_PRICE}</span>
         <span><button data-sell="1" ${eagles ? '' : 'disabled'}>Sell one</button><button data-sell="all" ${eagles ? '' : 'disabled'}>Sell all</button></span></div>
       <div class="shead">Buy</div>`;
-    for (const k of Object.keys(HAT_PRICES)) {
-      html += `<div class="srow"><img src="${itemIcon(k)}" alt=""><span class="sname">${ITEMS[k].name}<em>you have ${me.inv[k] || 0}</em></span><span class="sprice">$${HAT_PRICES[k]}</span>
-        <span><button data-buy="${k}" ${me.money >= HAT_PRICES[k] ? '' : 'disabled'}>Buy</button></span></div>`;
+    for (const k of Object.keys(SHOP_PRICES)) {
+      html += `<div class="srow"><img src="${itemIcon(k)}" alt=""><span class="sname">${ITEMS[k].name}<em>you have ${me.inv[k] || 0}</em></span><span class="sprice">$${SHOP_PRICES[k]}</span>
+        <span><button data-buy="${k}" ${me.money >= SHOP_PRICES[k] ? '' : 'disabled'}>Buy</button></span></div>`;
     }
     document.getElementById('shop-body').innerHTML = html;
   }
 }
-document.getElementById('sat-grid').addEventListener('click', e => {
+// one satchel slot; bar >= 0 for the 1-9 row
+const itemOn = k => townState.me.hat === k || (k === 'glasses' && glassesUp) || (k === 'compass' && compassOn) || (k === 'tent' && tentHeld);
+function slotHtml(k, bar) {
+  const key = bar >= 0 ? `<span class="key">${bar + 1}</span>` : '';
+  const at = bar >= 0 ? ` data-bar="${bar}"` : '';
+  if (!k) return `<div class="slot"${at}>${key}</div>`;
+  const n = townState.me.inv[k] || 0;
+  return `<div class="slot full${itemOn(k) ? ' on' : ''}" draggable="true" data-item="${k}"${at}><img src="${itemIcon(k)}" alt="" draggable="false">${key}<span class="count">${n > 1 ? n : ''}</span></div>`;
+}
+// using an item: from its 1-9 key or a click in the satchel
+function useItem(k) {
+  if (!usable(k) || !(townState.me.inv[k] > 0) || combat.dead) return;
+  if (k.indexOf('hat_') === 0) net.send({ t: 'equip', item: townState.me.hat === k ? null : k });
+  else if (k === 'glasses') { setGlasses(!glassesUp); if (uiOpen === 'satchel') closePanel(); }
+  else if (k === 'compass') compassOn = !compassOn;
+  else if (k === 'tent') { holdTent(!tentHeld); if (uiOpen === 'satchel') closePanel(); }
+  renderPanels();
+}
+function holdTent(on) {                   // carry the tent (the gun and glasses go away); E pitches it
+  if (on && equipped) { if (reloading > 0) return; toggleEquip(); }
+  if (on && glassesUp) setGlasses(false);
+  tentHeld = on;
+}
+function setGlasses(on) {
+  if (on && equipped) { if (reloading > 0) return; toggleEquip(); }   // the gun goes away
+  if (on && tentHeld) tentHeld = false;
+  glassesUp = on;
+  if (!on) zooming = false;
+  sfx.holster(on);
+}
+let satHover = null;
+const satEl = document.getElementById('satchel');
+satEl.addEventListener('click', e => {
+  const slot = e.target.closest('.slot.full');
+  if (slot) useItem(slot.dataset.item);
+});
+satEl.addEventListener('contextmenu', e => {         // right click drops one, shift-right click the lot
   const slot = e.target.closest('.slot.full');
   if (!slot) return;
-  const k = slot.dataset.item;
-  if (k.indexOf('hat_') === 0) net.send({ t: 'equip', item: townState.me.hat === k ? null : k });
+  townSend({ t: 'drop', item: slot.dataset.item, n: e.shiftKey ? 1e6 : 1, ry: Math.round(yaw * 1000) / 1000 });
 });
-document.getElementById('sat-grid').addEventListener('mouseover', e => {
+satEl.addEventListener('mouseover', e => {
   const slot = e.target.closest('.slot.full');
   const info = document.getElementById('sat-info');
+  satHover = slot ? slot.dataset.item : null;
   if (!slot) { info.innerHTML = '&nbsp;'; return; }
   const k = slot.dataset.item, it = ITEMS[k] || { name: k, info: '' };
-  info.innerHTML = `<b>${it.name}</b>${townState.me.hat === k ? ' (wearing)' : ''}<br>${it.info}`;
+  const state = townState.me.hat === k ? ' (wearing)' : itemOn(k) ? ' (in use)' : '';
+  info.innerHTML = `<b>${it.name}</b>${state}<br>${it.info}`;
 });
+// drag and drop: onto a 1-9 slot, back into the satchel, or out of the satchel onto the ground
+let dragItem = null;
+satEl.addEventListener('dragstart', e => {
+  const slot = e.target.closest('.slot.full');
+  if (!slot) return;
+  dragItem = { item: slot.dataset.item, bar: slot.dataset.bar !== undefined ? Number(slot.dataset.bar) : -1 };
+  e.dataTransfer.setData('text/plain', dragItem.item);
+  e.dataTransfer.effectAllowed = 'move';
+});
+satEl.addEventListener('dragend', () => { dragItem = null; satEl.querySelectorAll('.over').forEach(el => el.classList.remove('over')); });
+document.addEventListener('dragover', e => {
+  if (!dragItem) return;
+  e.preventDefault();
+  satEl.querySelectorAll('.over').forEach(el => el.classList.remove('over'));
+  const slot = e.target.closest && e.target.closest('#sat-bar .slot');
+  if (slot && usable(dragItem.item)) slot.classList.add('over');
+});
+document.addEventListener('drop', e => {
+  if (!dragItem) return;
+  e.preventDefault();
+  const d = dragItem; dragItem = null;
+  const barSlot = e.target.closest && e.target.closest('#sat-bar .slot');
+  if (barSlot) { if (usable(d.item)) net.send({ t: 'bar', slot: Number(barSlot.dataset.bar), item: d.item }); return; }
+  if (satEl.contains(e.target)) { if (d.bar >= 0) net.send({ t: 'bar', slot: d.bar, item: null }); return; }
+  townSend({ t: 'drop', item: d.item, n: 1e6, ry: Math.round(yaw * 1000) / 1000 });   // dropped outside the satchel
+});
+
+// ---------- Chat: Enter, heard by players within 15 m ----------
+const chatLog = document.getElementById('chat'), chatInput = document.getElementById('chat-input');
+function openChat() {
+  uiOpen = 'chatbox';
+  keys.clear(); aiming = false; zooming = false;
+  document.getElementById('chatbox').style.display = 'block';
+  chatInput.value = '';
+  chatInput.focus();
+}
+chatInput.addEventListener('keydown', e => {
+  if (e.code === 'Escape') return;                   // the game's own handler closes the box
+  e.stopPropagation();
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    e.preventDefault();
+    const text = chatInput.value.trim();
+    if (text) townSend({ t: 'chat', text: text.slice(0, 120) });
+    closePanel();
+  }
+});
+chatInput.addEventListener('keyup', e => e.stopPropagation());
+function addChat(name, text, mine) {
+  const line = document.createElement('div');
+  if (mine) line.className = 'mine';
+  line.innerHTML = `<b>${escapeHtml(name)}:</b> ${escapeHtml(text)}`;
+  chatLog.appendChild(line);
+  while (chatLog.children.length > 8) chatLog.firstChild.remove();
+  setTimeout(() => { line.style.opacity = 0; setTimeout(() => line.remove(), 900); }, 14000);
+}
+
+// ---------- Tents ----------
+const tentMeshes = new Map();
+const tentCloth = new THREE.MeshStandardMaterial({ color: 0xd9c8a0, roughness: 0.95, side: THREE.DoubleSide });
+const tentDark = new THREE.MeshStandardMaterial({ color: 0x3d2f1e, roughness: 1, side: THREE.DoubleSide });
+const tentPole = new THREE.MeshStandardMaterial({ color: 0x5a4024, roughness: 0.8 });
+function makeTent() {
+  const g = new THREE.Group();
+  const W = 1.0, H = 1.35, L = 2.4, slope = Math.hypot(W, H), ang = Math.atan2(W, H);
+  for (const side of [-1, 1]) {                       // the two sloping sides
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(0.03, slope, L), tentCloth);
+    roof.position.set(side * W / 2, H / 2, 0); roof.rotation.z = side * ang;
+    g.add(roof);
+  }
+  const tri = pts => { const sh = new THREE.Shape(); sh.moveTo(...pts[0]); for (const q of pts.slice(1)) sh.lineTo(...q); sh.closePath(); return new THREE.ShapeGeometry(sh); };
+  const back = new THREE.Mesh(tri([[-W, 0], [W, 0], [0, H]]), tentCloth); back.position.z = -L / 2;
+  const flapL = new THREE.Mesh(tri([[-W, 0], [-0.3, 0], [0, H]]), tentCloth); flapL.position.z = L / 2;
+  const flapR = new THREE.Mesh(tri([[0.3, 0], [W, 0], [0, H]]), tentCloth); flapR.position.z = L / 2;
+  const inside = new THREE.Mesh(tri([[-0.3, 0], [0.3, 0], [0, H]]), tentDark); inside.position.z = L / 2 - 0.25;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(2 * W, L), tentDark); floor.rotation.x = -Math.PI / 2; floor.position.y = 0.02;
+  const ridge = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, L + 0.3, 8), tentPole); ridge.rotation.x = Math.PI / 2; ridge.position.y = H + 0.01;
+  g.add(back, flapL, flapR, inside, floor, ridge);
+  for (const z of [-L / 2 - 0.1, L / 2 + 0.1]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, H + 0.12, 8), tentPole); pole.position.set(0, (H + 0.12) / 2, z);
+    g.add(pole);
+  }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+// where a carried tent would go: 3 m ahead, door facing you; not in a building or next to someone else's tent
+function tentSpot() {
+  const x = pos.x - Math.sin(yaw) * 3, z = pos.z - Math.cos(yaw) * 3, m = 1.6;
+  const ok = !obstacles.some(o => x + m > o.minX && x - m < o.maxX && z + m > o.minZ && z - m < o.maxZ) &&
+    !townState.tents.some(t => t.owner !== net.id && Math.hypot(t.p[0] - x, t.p[2] - z) < 4);
+  return { x, z, ry: yaw, ok };
+}
+const tentGhostMat = new THREE.MeshBasicMaterial({ color: 0xf3e6c8, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+const tentGhost = makeTent();
+tentGhost.traverse(o => { if (o.isMesh) { o.material = tentGhostMat; o.castShadow = false; o.receiveShadow = false; } });
+tentGhost.visible = false;
+scene.add(tentGhost);
+function updateTentGhost() {
+  tentGhost.visible = tentHeld && joined && !combat.dead;
+  if (!tentGhost.visible) return;
+  const sp = tentSpot();
+  tentGhost.position.set(sp.x, groundHeightAt(sp.x, sp.z), sp.z);
+  tentGhost.rotation.y = sp.ry;
+  tentGhostMat.color.setHex(sp.ok ? 0xf3e6c8 : 0xd03a2a);
+}
+function syncTents() {
+  const want = new Set();
+  for (const t of townState.tents) {
+    want.add(t.id);
+    let m = tentMeshes.get(t.id);
+    if (!m) { m = makeTent(); scene.add(m); tentMeshes.set(t.id, m); }
+    m.position.fromArray(t.p); m.rotation.y = t.ry;
+  }
+  for (const [tid, m] of tentMeshes) if (!want.has(tid)) { scene.remove(m); tentMeshes.delete(tid); }
+}
+
+// ---------- Compass across the top of the screen ----------
+const compassEl = document.getElementById('compass');
+const glassesView = document.getElementById('glasses-view');
+const COMPASS_MARKS = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' };
+function drawCompass() {
+  const g = compassEl.getContext('2d'), W = compassEl.width, H = compassEl.height;
+  const heading = ((-yaw * 180 / Math.PI) % 360 + 360) % 360;   // north is -z
+  const px = W / 130;                                              // 130 degrees across
+  g.clearRect(0, 0, W, H);
+  const bg = g.createLinearGradient(0, 0, W, 0);
+  bg.addColorStop(0, 'rgba(18,11,6,0)'); bg.addColorStop(0.15, 'rgba(18,11,6,0.6)'); bg.addColorStop(0.85, 'rgba(18,11,6,0.6)'); bg.addColorStop(1, 'rgba(18,11,6,0)');
+  g.fillStyle = bg; g.fillRect(0, 0, W, H);
+  g.textAlign = 'center'; g.lineWidth = 1.5;
+  for (let d = Math.ceil((heading - 65) / 5) * 5; d <= heading + 65; d += 5) {
+    const x = W / 2 + (d - heading) * px, dd = ((d % 360) + 360) % 360, mark = COMPASS_MARKS[dd];
+    g.strokeStyle = 'rgba(243,230,200,0.75)';
+    g.beginPath(); g.moveTo(x, H - 4); g.lineTo(x, H - (mark ? 15 : dd % 15 === 0 ? 10 : 6)); g.stroke();
+    if (mark) { g.fillStyle = dd === 0 ? '#e0614f' : '#f3e6c8'; g.font = `bold ${mark.length > 1 ? 13 : 17}px Georgia, serif`; g.fillText(mark, x, 21); }
+  }
+  g.fillStyle = '#d9b36a';
+  g.beginPath(); g.moveTo(W / 2 - 6, 0); g.lineTo(W / 2 + 6, 0); g.lineTo(W / 2, 7); g.closePath(); g.fill();
+}
+
+// ---------- Smoke from the gang's camp fire ----------
+const smokeTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+const smokes = [];
+let smokeAt = null, smokeAcc = 0;
+function updateSmoke(dt) {
+  if (smokeAt) {
+    smokeAcc += dt * 6;
+    while (smokeAcc >= 1) {
+      smokeAcc -= 1;
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: smokeTex, color: 0x7d7a76, transparent: true, depthWrite: false, opacity: 0 }));
+      s.position.set(smokeAt.x + rand(-0.4, 0.4), smokeAt.y + 0.6, smokeAt.z + rand(-0.4, 0.4));
+      scene.add(s);
+      smokes.push({ s, life: 0, max: rand(13, 17), v: rand(2.2, 3), drift: rand(0.4, 0.9), spin: rand(-0.3, 0.3) });
+    }
+  }
+  for (let i = smokes.length - 1; i >= 0; i--) {
+    const p = smokes[i];
+    p.life += dt;
+    p.s.position.y += p.v * dt;
+    p.s.position.x += p.drift * dt * Math.min(1, p.life / 2);        // the wind takes it (+x, like the tumbleweeds)
+    p.s.material.rotation += p.spin * dt;
+    p.s.scale.setScalar(1.5 + p.life * 2.2);
+    p.s.material.opacity = 0.62 * Math.min(1, p.life / 1.2) * (1 - p.life / p.max);
+    if (p.life >= p.max) { scene.remove(p.s); p.s.material.dispose(); smokes.splice(i, 1); }
+  }
+}
 function giveMoney(amount) {
   amount = Math.floor(amount);
   if (!giveTo || !(amount >= 1)) return;
@@ -2209,7 +2569,9 @@ function spawnPoint() {
 }
 const pos = new THREE.Vector3();   // feet position
 function respawn() {
-  const sp = spawnPoint();
+  const tent = townState.tents.find(t => t.owner === net.id);
+  // with a tent pitched you wake up at its door, facing out
+  const sp = tent ? { x: tent.p[0] + Math.sin(tent.ry) * 2, z: tent.p[2] + Math.cos(tent.ry) * 2, yaw: tent.ry + Math.PI } : spawnPoint();
   pos.set(sp.x, terrainHeight(sp.x, sp.z), sp.z); vel.set(0, 0, 0);
   yaw = sp.yaw; pitch = 0;
   player.rotation.y = yaw;
@@ -2324,9 +2686,9 @@ const camTarget = new THREE.Vector3();
 function update(dt, time) {
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const strafe = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-  const wantSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && fwd >= 0 && (fwd > 0 || strafe !== 0) && !aiming && canSprint();   // forward, sideways or diagonal
+  const wantSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (fwd >= 0 || thirdPerson) && (fwd !== 0 || strafe !== 0) && !aiming && !(glassesUp && zooming) && canSprint();   // forward, sideways or diagonal; in 3rd person any way
   if (wantSprint && crouching) { crouching = false; sfx.crouch(); }
-  const speed = aiming ? AIM_WALK : crouching ? CROUCH : wantSprint ? SPRINT : WALK;
+  const speed = glassesUp && zooming ? CROUCH : aiming ? AIM_WALK : crouching ? CROUCH : wantSprint ? SPRINT : WALK;
 
   const sin = Math.sin(yaw), cos = Math.cos(yaw);
   let wx = -sin * fwd + cos * strafe, wz = -cos * fwd - sin * strafe;
@@ -2385,8 +2747,12 @@ function update(dt, time) {
     inhale = !inhale;
     breathTimer = sprinting ? 0.38 : 0.6 + (1 - fatigue) * 0.4;
   }
-  const targetFov = aiming ? (thirdPerson ? 55 : 58) : sprinting ? 82 : 75;
-  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 8);
+  const looking = glassesUp && zooming;          // through the field glasses: always from the eyes
+  const tp = thirdPerson && !looking;
+  const targetFov = looking ? glassFov : aiming ? (thirdPerson ? 55 : 58) : sprinting ? 82 : 75;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, dt * (looking ? 14 : 8));
+  glassesView.style.display = looking ? 'block' : 'none';
+  fpGlasses.visible = glassesUp && !looking && !tp;
   camera.updateProjectionMatrix();
 
   // Revolver state
@@ -2411,15 +2777,15 @@ function update(dt, time) {
 
   // Character + cameras
   player.position.copy(pos);
-  player.visible = thirdPerson && rig.ready;
-  fpHat.visible = !thirdPerson;
+  player.visible = tp && rig.ready;
+  fpHat.visible = !tp;
   updateCharacter(dt, hSpeed);
   if (rig.ready) net.update(dt);
   updateCombat();
-  crosshair.style.display = !thirdPerson || aiming ? 'block' : 'none';
+  crosshair.style.display = !looking && (!thirdPerson || aiming) ? 'block' : 'none';
 
   const eyeH = EYE_H - 0.7 * crouchT;
-  if (thirdPerson) {
+  if (tp) {
     camTarget.set(pos.x, pos.y + 1.55 - 0.5 * crouchT, pos.z);
     const shoulder = 0.35 + 0.25 * aimT;
     camTarget.addScaledVector(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), equipped ? shoulder : 0);
@@ -2501,6 +2867,10 @@ function update(dt, time) {
     if (p.life >= p.max) { scene.remove(p.s); p.s.material.dispose(); particles.splice(i, 1); }
   }
 
+  updateSmoke(dt);
+  updateTentGhost();
+  compassEl.style.display = compassOn && joined && !combat.dead ? 'block' : 'none';
+  if (compassOn && joined && !combat.dead) drawCompass();
   updateTownUi();
   const ammoTxt = equipped ? '  ·  ' + (reloading > 0 ? 'reloading…' : '●'.repeat(ammo) + '○'.repeat(6 - ammo)) : '';
   hud.textContent = `x ${pos.x.toFixed(0)}  z ${pos.z.toFixed(0)}  ·  ${hSpeed.toFixed(1)} m/s` +
@@ -2519,8 +2889,8 @@ function refreshShootTargets() {
 }
 refreshShootTargets();
 nameInput.value = net.name;      // the suggested western name, ready to accept or change
-// the full lists of names live in man-names.txt and women-names.txt (the short lists above are the fallback)
-Promise.all(['man-names.txt', 'women-names.txt'].map(f => fetch(f).then(r => (r.ok ? r.text() : '')).catch(() => '')))
+// the full lists of names live in assets/man-names.txt and assets/women-names.txt (the short lists above are the fallback)
+Promise.all(['assets/man-names.txt', 'assets/women-names.txt'].map(f => fetch(f).then(r => (r.ok ? r.text() : '')).catch(() => '')))
   .then(([men, women]) => {
     const before = net.suggest(chosenKind);
     const parse = t => t.split(/\r?\n/).map(x => x.trim()).filter(x => x && x.length <= 16);

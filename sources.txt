@@ -1,0 +1,35 @@
+Online Western: sources of everything not made in this project
+==============================================================
+
+Characters and animations: Mixamo (Adobe)
+  https://www.mixamo.com
+  Free for use in games; the files themselves may not be shared, so only the scrambled assets.bin is published.
+  - Joe (Cowboy):                 https://www.mixamo.com/#/?type=Character  (character "Joe")
+                                  assets/models/joe.fbx (Ch33_nonPBR.fbx is the same download)
+  - Erika Archer (Cowgirl):       https://www.mixamo.com/#/?type=Character  (character "Erika Archer")
+                                  assets/models/erika.fbx
+  - Animations:                   https://www.mixamo.com/#/?type=Motion
+                                  "Pistol Pack" (assets/models/raw/pistol_pack.zip) plus Breathing Idle, Walking,
+                                  Standard Run, Jump, Crouch Idle, Crouch Walk Forward
+                                  assets/models/anims/*.fbx
+
+Revolver: "Revolver Game Asset" by loafbrr, CC0 (public domain)
+  https://opengameart.org/content/revolver-game-asset
+  https://loafbrr.itch.io/revolver
+  assets/models/revolver/ (original download: assets/models/raw/revolver.zip)
+
+Sounds
+  - assets/sounds/low.mp3   honor-loss sound from Red Dead Redemption 2 (Rockstar Games), supplied by the creator;
+                            original download link unknown. Copyrighted, not licensed by this project.
+  - assets/sounds/high.mp3  honor-gain sound, same origin; not used by the game.
+  - Every other sound is synthesized in the browser with the Web Audio API (index.html, "Sound").
+
+Code libraries
+  - Three.js 0.160 (MIT)    https://threejs.org  ·  https://github.com/mrdoob/three.js
+                            loaded from https://unpkg.com/three@0.160.0/
+  - ws (MIT)                https://github.com/websockets/ws  ·  https://www.npmjs.com/package/ws
+
+Made for this project
+  - The town, terrain, sky, cacti, rocks, barrels, tumbleweeds, eagle, hats, money bag, tent, field glasses and
+    item icons are built in code (index.html).
+  - assets/man-names.txt and assets/women-names.txt were written for the game.

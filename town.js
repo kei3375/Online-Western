@@ -9,7 +9,16 @@ const path = require('path');
 const TICK = 0.1;                     // s between NPC updates (sent to players 10x a second)
 const TOWN_R = 45;                    // flat ground around town; beyond it the dunes start
 const SLOTS = 81;                     // 9x9 satchel
-const HATS = { hat_white: 15, hat_red: 20, hat_black: 25 };   // merchant's prices
+// the merchant's prices
+const SHOP = {
+  hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
+  glasses: 100, compass: 75, tent: 200,
+};
+const isHat = k => typeof k === 'string' && k.indexOf('hat_') === 0 && !!SHOP[k];
+const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent';   // can go on the 1-9 bar
+const BAR = 9;
+const CHAT_R = 15;                    // chat reaches players within 15 m
+const SMOKE_R = 50;                   // the gang's fire smokes while no player is this close
 const EAGLE_PRICE = 8;
 const NPC_COUNT = 7, BANDIT_COUNT = 3, GANG_COUNT = 6
 const GANG_MIN = 150, GANG_MAX = 280;   // the extreme bandits' country, far out in the desert;
@@ -46,6 +55,11 @@ function groundAt(x, z) {
 // A new eagle turns up 25-60 s after the shot; same formula as the game, so everyone agrees
 const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 2654435761) >>> 0) % 35001;
 
+const ITEM_NAMES = {
+  eagle: 'bald eagle', glasses: 'field glasses', compass: 'compass', tent: 'tent', hat_white: 'white hat', hat_red: 'red hat',
+  hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat',
+};
+const itemName = k => ITEM_NAMES[k] || k;
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = list => list[Math.floor(Math.random() * list.length)];
 const now = () => Date.now() / 1000;
@@ -78,12 +92,13 @@ function readNames(file, fallback) {
 
 module.exports = function createTown({ root, broadcast, sendTo }) {
   const NAMES = {
-    joe: readNames(path.join(root, 'man-names.txt'), ['Tex', 'Slim', 'Dusty', 'Hank']),
-    erika: readNames(path.join(root, 'women-names.txt'), ['Annie', 'Belle', 'Pearl', 'Ruby']),
+    joe: readNames(path.join(root, 'assets', 'man-names.txt'), ['Tex', 'Slim', 'Dusty', 'Hank']),
+    erika: readNames(path.join(root, 'assets', 'women-names.txt'), ['Annie', 'Belle', 'Pearl', 'Ruby']),
   };
   const players = new Map();          // id -> player
   const npcs = new Map();             // 'npc:N' -> npc
-  const loots = new Map();            // money left on the ground: 'p:<player>' (a body) or 'bag:N' (a dropped bag)
+  const loots = new Map();            // money left on the ground: 'p:<player>' (a body) or 'bag:N' (a dropped bag, money or an item)
+  const tents = new Map();            // 'tent:N' -> a player's tent, where they wake up
   const respawns = [];                // { role, at }
   let gangDeathAt = null, gangBackAt = 0, gangFewSince = 0;   // where the last gang member fell; when the next gang rides in
   let seq = 0, eagle = null, boardJson = '', lootsDirty = true;
@@ -92,16 +107,26 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   function player(id) {
     let p = players.get(id);
     if (!p) {
-      p = { id, name: '', money: 0, kills: 0, inv: {}, hat: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0 };
+      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0 };
       players.set(id, p);
       sendMe(p);
       sendTo(id, { t: 'loots', l: lootList() });
+      for (const v of tents.values()) if (v.owner === id) v.goneAt = 0;   // back after a dropped connection
+      sendTo(id, { t: 'tents', l: tentList() });
       if (eagle && eagle.taken && Date.now() < eagle.backAt) sendTo(id, { t: 'eagleTaken', et: eagle.et });
       boardJson = '';                  // resend the board so the newcomer gets it
     }
     return p;
   }
-  function sendMe(p) { sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, hat: p.hat }); }
+  function sendMe(p) {
+    // the bar only holds items the player still has; a hat that's gone comes off
+    for (let i = 0; i < BAR; i++) if (p.bar[i] && !(p.inv[p.bar[i]] > 0)) p.bar[i] = null;
+    if (p.hat && !(p.inv[p.hat] > 0)) p.hat = null;
+    sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, bar: p.bar, hat: p.hat });
+  }
+  function addItem(p, item, n) {
+    p.inv[item] = (p.inv[item] || 0) + n;       // (onto the 1-9 bar only when the player puts it there)
+  }
   const slotsUsed = p => Object.keys(p.inv).filter(k => p.inv[k] > 0).length;
   const canHold = (p, item) => (p.inv[item] || 0) > 0 || slotsUsed(p) < SLOTS;
   function tell(p, text) { sendTo(p.id, { t: 'note', text }); }
@@ -109,7 +134,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   // ---------- loot ----------
   function lootList() {
     const l = [];
-    for (const v of loots.values()) l.push({ id: v.id, p: [r3(v.x), r3(v.y), r3(v.z)], amount: v.amount, body: !!v.body });
+    for (const v of loots.values()) l.push({ id: v.id, p: [r3(v.x), r3(v.y), r3(v.z)], amount: v.amount, body: !!v.body, item: v.item || undefined, n: v.n || undefined });
     return l;
   }
   function dropBag(x, y, z, amount) {
@@ -118,6 +143,19 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     loots.set(id, { id, x, y, z, amount, body: false, until: now() + 300 });
     lootsDirty = true;
   }
+  function dropItem(x, y, z, item, n) {
+    const id = 'bag:' + (++seq);
+    loots.set(id, { id, x, y, z, amount: 0, item, n, body: false, until: now() + 300 });
+    lootsDirty = true;
+  }
+
+  // ---------- tents ----------
+  function tentList() {
+    const l = [];
+    for (const v of tents.values()) l.push({ id: v.id, owner: v.owner, name: v.name, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry) });
+    return l;
+  }
+  const sendTents = () => broadcast({ t: 'tents', l: tentList() });
 
   // ---------- NPCs ----------
   function usedNames() { const s = new Set(); for (const n of npcs.values()) s.add(n.name); return s; }
@@ -533,6 +571,26 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     else if (gangDeathAt) checkGang();               // a straggler may wander off later
     for (let i = respawns.length - 1; i >= 0; i--) if (t >= respawns[i].at) { spawn(respawns[i].role); respawns.splice(i, 1); }
     for (const v of loots.values()) if (v.until && t > v.until) { loots.delete(v.id); lootsDirty = true; }
+    let tentsGone = false;
+    for (const v of tents.values()) if (v.goneAt && t > v.goneAt) { tents.delete(v.id); tentsGone = true; }   // owner never came back
+    if (tentsGone) sendTents();
+
+    // the gang's camp fire smokes while nobody is near them
+    let smoke = null;
+    const gang = [...npcs.values()].filter(n => n.role === 'extreme' && !n.dead);
+    if (gang.length) {
+      let near = false;
+      for (const q of players.values()) {
+        if (!q.seen || q.dead) continue;
+        if (gang.some(n => Math.hypot(n.x - q.p[0], n.z - q.p[2]) < SMOKE_R)) { near = true; break; }
+      }
+      if (!near) {
+        let sx = 0, sz = 0;
+        for (const n of gang) { sx += n.x; sz += n.z; }
+        sx /= gang.length; sz /= gang.length;
+        smoke = [r3(sx), r3(groundAt(sx, sz)), r3(sz)];
+      }
+    }
 
     const l = [];
     for (const n of npcs.values()) {
@@ -543,7 +601,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         dead: n.dead, loot: n.dead ? n.loot : 0,
       });
     }
-    broadcast({ t: 'npcs', l });
+    broadcast({ t: 'npcs', l, smoke });
     if (lootsDirty) { lootsDirty = false; broadcast({ t: 'loots', l: lootList() }); }
   }
   setInterval(tick, TICK * 1000);
@@ -622,6 +680,12 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         const n = npcs.get(m.lid);
         if (n && n.dead && n.loot > 0 && Math.hypot(n.x - p.p[0], n.z - p.p[2]) < 3.5) { amount = n.loot; n.loot = 0; }
         const v = loots.get(m.lid);
+        if (v && v.item && !p.dead && Math.hypot(v.x - p.p[0], v.z - p.p[2]) < 3.5) {      // a dropped item
+          if (!canHold(p, v.item)) { tell(p, 'Your satchel is full'); return true; }
+          addItem(p, v.item, v.n); loots.delete(v.id); lootsDirty = true; sendMe(p);
+          tell(p, v.n > 1 ? `Picked up ${v.n} ${itemName(v.item)}` : `Picked up the ${itemName(v.item)}`);
+          return true;
+        }
         if (v && v.amount > 0 && Math.hypot(v.x - p.p[0], v.z - p.p[2]) < 3.5) { amount = v.amount; loots.delete(v.id); lootsDirty = true; }
         if (amount > 0 && !p.dead) { p.money += amount; sendMe(p); tell(p, `Looted $${amount}`); boardJson = ''; }
         return true;
@@ -640,11 +704,11 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         for (const n of npcs.values()) if (n.role === 'merchant' && !n.dead) merchant = n;
         if (!merchant || Math.hypot(merchant.x - p.p[0], merchant.z - p.p[2]) > 5 || p.dead) { tell(p, 'The merchant is not here'); return true; }
         if (m.t === 'buy') {
-          const price = HATS[m.item];
+          const price = SHOP[m.item];
           if (!price) return true;
           if (p.money < price) { tell(p, 'Not enough money'); return true; }
           if (!canHold(p, m.item)) { tell(p, 'Your satchel is full'); return true; }
-          p.money -= price; p.inv[m.item] = (p.inv[m.item] || 0) + 1;
+          p.money -= price; addItem(p, m.item, 1);
         } else {
           if (m.item !== 'eagle') return true;
           const count = Math.min(p.inv.eagle || 0, Math.max(1, Math.floor(Number(m.n) || 1)));
@@ -670,8 +734,69 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
       }
       case 'equip': {
         if (m.item === null) p.hat = null;
-        else if (typeof m.item === 'string' && HATS[m.item] && p.inv[m.item] > 0) p.hat = m.item;
+        else if (isHat(m.item) && p.inv[m.item] > 0) p.hat = m.item;
         sendMe(p);
+        return true;
+      }
+      case 'bar': {                    // put an item on a 1-9 slot (null clears the slot)
+        const i = Math.floor(Number(m.slot));
+        if (!(i >= 0 && i < BAR)) return true;
+        if (m.item === null) p.bar[i] = null;
+        else if (USABLE(m.item) && p.inv[m.item] > 0) {
+          const was = p.bar.indexOf(m.item);
+          if (was >= 0) p.bar[was] = p.bar[i];       // it was on another slot: the two swap
+          p.bar[i] = m.item;
+        }
+        sendMe(p);
+        return true;
+      }
+      case 'drop': {                   // leave an item on the ground, in a bag anyone can pick up
+        const item = m.item, have = typeof item === 'string' ? (p.inv[item] || 0) : 0;
+        if (!have || p.dead) return true;
+        const n = Math.min(have, Math.max(1, Math.floor(Number(m.n) || 1)));
+        p.inv[item] -= n; if (!p.inv[item]) delete p.inv[item];
+        const a = Number(m.ry) || 0;           // just in front of them
+        const x = p.p[0] - Math.sin(a) * 0.9, z = p.p[2] - Math.cos(a) * 0.9;
+        dropItem(x, groundAt(x, z), z, item, n);
+        sendMe(p);
+        return true;
+      }
+      case 'use': {                    // pitch a tent (at: just in front of them): they wake up there until it is torn down
+        if (m.item !== 'tent' || !(p.inv.tent > 0) || p.dead) return true;
+        let x = p.p[0], z = p.p[2];
+        if (Array.isArray(m.at) && m.at.length === 2 && m.at.every(v => typeof v === 'number' && isFinite(v)) &&
+            Math.hypot(m.at[0] - x, m.at[1] - z) < 4) { x = m.at[0]; z = m.at[1]; }
+        if (inside(x, z, BOXES, 1.6) || inside(x, z, PORCHES, 1.6)) { tell(p, "You can't pitch a tent here"); return true; }
+        for (const v of tents.values()) if (v.owner !== id && Math.hypot(v.x - x, v.z - z) < 4) { tell(p, 'Too close to another tent'); return true; }
+        let replaced = false;
+        for (const v of tents.values()) if (v.owner === id) { tents.delete(v.id); replaced = true; }   // one tent each: the old one comes down
+        p.inv.tent--; if (!p.inv.tent) delete p.inv.tent;
+        const tid = 'tent:' + (++seq);
+        tents.set(tid, { id: tid, owner: id, name: p.name, x, y: groundAt(x, z), z, ry: Number(m.ry) || 0, goneAt: 0 });
+        sendMe(p); sendTents();
+        tell(p, replaced ? 'Tent pitched; your old tent came down' : 'Tent pitched: you will wake up here');
+        return true;
+      }
+      case 'tear': {                   // F next to a tent tears it down
+        const v = tents.get(m.tid);
+        if (!v || p.dead || Math.hypot(v.x - p.p[0], v.z - p.p[2]) > 3.5) return true;
+        tents.delete(v.id); sendTents();
+        if (v.owner === id) tell(p, 'You tore down your tent');
+        else {
+          tell(p, `You tore down ${v.name || 'someone'}'s tent`);
+          const o = players.get(v.owner); if (o) tell(o, `${p.name || 'Someone'} tore down your tent`);
+        }
+        return true;
+      }
+      case 'chat': {                   // heard by everyone within 15 m
+        if (typeof m.text !== 'string' || p.dead) return true;
+        const text = m.text.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+        if (!text || t - p.lastChat < 0.5) return true;
+        p.lastChat = t;
+        for (const q of players.values()) {
+          if (q !== p && (!q.seen || Math.hypot(q.p[0] - p.p[0], q.p[2] - p.p[2]) > CHAT_R)) continue;
+          sendTo(q.id, { t: 'chat', from: id, name: p.name || 'Stranger', text });
+        }
         return true;
       }
       default:
@@ -681,6 +806,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   function onLeave(id) {
     const body = loots.get('p:' + id);
     if (body) { body.body = false; body.until = now() + 300; lootsDirty = true; }
+    for (const v of tents.values()) if (v.owner === id) v.goneAt = now() + 300;   // taken down if they don't come back
     players.delete(id);
     for (const n of npcs.values()) if (n.prey && n.prey.type === 'player' && n.prey.id === id) n.prey = null;
     boardJson = '';

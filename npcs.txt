@@ -44,6 +44,7 @@ extreme bandits:
 - same aim, black hat and 9:1 men to women as regular bandits
 - a dead one is gone forever; they don't come back one by one but as a whole gang: once the gang is beaten, [30-60]s later a new gang of 6 brand-new ones (new names, looks and bounties) rides in at a fresh camp, at least 120m from any player
 - the gang counts as beaten when all of them are dead, or when only 1-2 are left and either they've run off more than 60m from where the last one fell, or they've been down to 1-2 for a minute; those survivors join the new gang so there are always 6
+- while no player is within 50m of any of them, grey smoke rises from their camp fire (in the middle of the gang), so it can be spotted from far away
 
 all bandits (regular and extreme):
 - they only run when they have a reason: a clear straight run at someone more than 30m away, or they've just been shot (last 6s); otherwise they walk (gun drawn when hunting)

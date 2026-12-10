@@ -1,4 +1,4 @@
-// Packs the game's models into one compressed, scrambled bundle: assets.bin
+// Packs the game's models and sound (from assets/) into one compressed, scrambled bundle: assets.bin
 //   node build-assets.js
 // The server then serves no model files at all, only this bundle, which only the game
 // knows how to unpack (see loadBundle in index.html). Re-run after changing any model.
@@ -22,7 +22,7 @@ const SEED = Number(seedMatch[1]) >>> 0;
 const entries = [], chunks = [];
 let offset = 0;
 for (const f of FILES) {
-  const data = fs.readFileSync(path.join(ROOT, f));
+  const data = fs.readFileSync(path.join(ROOT, 'assets', f));   // bundle names stay without the assets/ prefix
   entries.push({ name: f, offset, size: data.length });
   chunks.push(data);
   offset += data.length;

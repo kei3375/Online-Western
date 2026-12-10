@@ -6,8 +6,8 @@ backups/
 
 # Source models and sounds: the Mixamo licence forbids sharing the raw files.
 # They are packed into assets.bin by build-assets.js.
-models/
-sounds/
+assets/models/
+assets/sounds/
 
 # Local tool settings
 .claude/
