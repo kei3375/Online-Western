@@ -927,6 +927,7 @@ function makeAvatar(group, kind = 'joe', bare = false) {
   av.bones.Spine1.attach(poncho);
   poncho.visible = false;
   av.poncho = poncho;
+  poncho.traverse(o => { if (o.isMesh) o.userData.cloth = o.material; });
 
   // Revolver starts in the holster
   av.gun = setupGun(SkeletonUtils.clone(assets.gun.scene), assets.gun.animations);
@@ -1098,7 +1099,17 @@ function swapLocalAvatar(kind) {
   tpGunData = rig.gun;
   attachGun(rig, equipped);
   setHatColor(rig.hat, townState.me.hat);
-  rig.poncho.visible = !!townState.me.poncho;
+  setPoncho(rig, townState.me.poncho);
+}
+// a poncho on an avatar: null (none), 'poncho' or 'poncho_black' (the same cloth, dyed)
+function setPoncho(av, kind) {
+  if (!av.poncho) return;
+  av.poncho.visible = !!kind;
+  av.poncho.traverse(o => {
+    if (!o.isMesh) return;
+    if (kind === 'poncho_black' && !o.userData.black) { o.userData.black = o.userData.cloth.clone(); o.userData.black.color.setHex(0x1c1a1a); if (o.userData.black.sheenColor) o.userData.black.sheenColor.setHex(0x2a2626); }   // its fabric sheen too, or it shines grey
+    o.material = kind === 'poncho_black' ? o.userData.black : o.userData.cloth;
+  });
 }
 
 function setAnim(av, name, fade = 0.2) {
@@ -1292,6 +1303,15 @@ const sfx = (() => {
     }
     if (withSpurs) spurs(t, amt);
   }
+  // A shod hoof on sand or boards: a hard knock with a dull thud under it, quieter further away
+  function hoof(amt, surface, dist = 0) {
+    if (!ok()) return;
+    const t = now(), a = amt / (1 + dist / 6);
+    if (a < 0.02) return;
+    tone(t, 0.05, { type: 'triangle', freq: rand(560, 700), freqEnd: 300, gain: 0.22 * a });
+    tone(t, 0.16, { freq: surface === 'wood' ? 140 : rand(70, 90), freqEnd: 40, gain: 0.5 * a });
+    noise(t, surface === 'wood' ? 0.06 : 0.12, { type: 'bandpass', freq: surface === 'wood' ? 1800 : rand(500, 800), Q: 1.2, gain: 0.22 * a });
+  }
   function jump() {
     if (!ok()) return;
     const t = now();
@@ -1432,7 +1452,7 @@ const sfx = (() => {
     if (decoded.has(key)) play(decoded.get(key));
     else ctx.decodeAudioData(data.slice(0)).then(buf => { decoded.set(key, buf); play(buf); }).catch(() => {});
   }
-  return { init, step, jump, land, breath, gunshot, hurt, hitMarker, dryFire, holster, aim, reload, crouch, impact, eagle, eagleShot, sample };
+  return { init, step, hoof, jump, land, breath, gunshot, hurt, hitMarker, dryFire, holster, aim, reload, crouch, impact, eagle, eagleShot, sample };
 })();
 
 // ---------- Input ----------
@@ -1697,7 +1717,7 @@ const net = (() => {
       t: 's', p: [r3(pos.x), r3(pos.y), r3(pos.z)], ry: r3(player.rotation.y), yaw: r3(yaw), pitch: r3(pitch),
       aimT: r3(aimT), recoil: r3(recoil), reloadT: r3(reloadT),
       st: document.hidden && rig.state !== 'jump' ? idle : rig.state, ts: r3(rig.timeScale || 1), eq: equipped, dead: combat.dead,
-      tw: r3(rig.twist || 0), lk: rig.look || 0, hat: townState.me.hat || null, mt: riding ? riding.id : 0, pon: townState.me.poncho ? 1 : 0,
+      tw: r3(rig.twist || 0), lk: rig.look || 0, hat: townState.me.hat || null, mt: riding ? riding.id : 0, pon: townState.me.poncho || 0,
       ed: eagleState.mode !== 'down' ? undefined : [...eagleBird.position.toArray().map(r3), eagleState.backAt - Date.now()],
     });
   }
@@ -1872,7 +1892,7 @@ const net = (() => {
       r.group.rotation.y += d * Math.min(1, dt * 14);
       if (n.eq !== r.av.inHand) attachGun(r.av, n.eq);
       if (n.hat !== r.hatKey) { r.hatKey = n.hat; setHatColor(r.av.hat, n.hat); }
-      if (r.av.poncho.visible !== !!n.pon) r.av.poncho.visible = !!n.pon;
+      if (r.ponKey !== n.pon) { r.ponKey = n.pon; setPoncho(r.av, n.pon === 1 ? 'poncho' : n.pon); }
       if (!(n.st === 'jump' && r.av.state === 'jump')) setAnim(r.av, n.st, n.st === 'jump' ? 0.12 : 0.22);
       if (r.av.actions[n.st]) r.av.actions[n.st].timeScale = n.ts;
       r.av.seat = !!n.mt && !n.dead;
@@ -1954,7 +1974,10 @@ function caption(text, where) {
   setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 400); }, 3000);
 }
 function bleed(seconds) { combat.bleedUntil = Math.max(combat.bleedUntil, nowS() + seconds); }
-function bleedOut(seconds) { combat.bleedOuts.push({ start: nowS(), dur: seconds }); }
+function bleedOut(seconds, where) { combat.bleedOuts.push({ start: nowS(), dur: seconds, where }); }
+// what the clergyperson would have to mend: the heart if it's bleeding, else a leg, else nothing
+const woundToMend = () => combat.bleedOuts.some(b => b.where === 'heart') ? 'heart' : combat.bleedOuts.length ? 'leg' : null;
+let healOffer = null;                     // { need, price, until, from }: the price was named; E again pays it
 
 function gotShot(r, part) {
   if (combat.dead) return;
@@ -1975,12 +1998,12 @@ function gotShot(r, part) {
     case 'larm':
       bleed(rand(5, 10)); caption('LEFT ARM', 'left'); break;
     case 'heart':
-      bleedOut(rand(1, 15)); caption('HEART', 'center'); break;
+      bleedOut(rand(1, 15), 'heart'); caption('HEART', 'center'); break;
     case 'body':
       combat.noRunJumpUntil = Math.max(combat.noRunJumpUntil, t + 5);
       bleed(5); caption('BODY', 'center'); break;
     case 'lthigh': case 'rthigh':
-      bleedOut(rand(15, 60));
+      bleedOut(rand(15, 60), 'leg');
       combat.thighShot = true; crouching = false;
       caption('LEG', 'bottom-' + side); break;
     case 'lshin': case 'rshin': {
@@ -2061,7 +2084,7 @@ document.getElementById('rejoin').addEventListener('click', rejoin);
 // what the merchant sells (the server keeps the same list)
 const SHOP_PRICES = {
   hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200, poncho: 25, horse: 10,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000,
 }, EAGLE_PRICE = 8;
 const HAT_INFO = 'Click (or press its 1-9 key) to wear it; again to take it off.';
 const ITEMS = {
@@ -2074,9 +2097,10 @@ const ITEMS = {
   compass: { name: 'Compass', info: 'Press its 1-9 key (or click) to show or hide the compass at the top of the screen.' },
   horse: { name: 'Horse', info: 'Waits in the street in front of the store. Anyone can ride any horse: E next to it to get on and off; W speeds up, S stops (and from standing backs up), A/D turn. One each.' },
   poncho: { name: 'Poncho', info: 'Click (or press its 1-9 key) to put it on; again to take it off. Goes with any hat.' },
+  poncho_black: { name: 'Black poncho', info: 'The same poncho, dyed black. One poncho at a time; goes with any hat.' },
   tent: { name: 'Tent', info: 'Press its 1-9 key (or click) to carry it, then E to pitch it in front of you. You wake up there after dying until someone tears it down (F). One tent each: a new one takes the old one down.' },
 };
-const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'poncho');
+const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'poncho' || k === 'poncho_black');
 const iconCache = {};
 function itemIcon(key) {               // drawn once, as a little picture for the satchel and shop
   if (iconCache[key]) return iconCache[key];
@@ -2109,11 +2133,12 @@ function itemIcon(key) {               // drawn once, as a little picture for th
     g.beginPath(); g.moveTo(42, 26); g.lineTo(52, 10); g.lineTo(60, 14); g.lineTo(50, 30); g.closePath(); g.fill();   // neck and head
     for (const x of [16, 22, 38, 44]) g.fillRect(x, 34, 4, 22);                         // legs
     g.fillStyle = '#2a1609'; g.beginPath(); g.moveTo(12, 26); g.lineTo(4, 44); g.lineTo(10, 44); g.closePath(); g.fill();  // tail
-  } else if (key === 'poncho') {
-    g.fillStyle = '#b5532c'; g.beginPath(); g.moveTo(32, 8); g.lineTo(60, 44); g.lineTo(4, 44); g.closePath(); g.fill();
-    g.fillStyle = '#e8d3a2'; g.fillRect(9, 34, 46, 4); g.fillStyle = '#2f4a5a'; g.fillRect(15, 26, 34, 3);
+  } else if (key === 'poncho' || key === 'poncho_black') {
+    const blk = key === 'poncho_black';
+    g.fillStyle = blk ? '#1f1d1d' : '#b5532c'; g.beginPath(); g.moveTo(32, 8); g.lineTo(60, 44); g.lineTo(4, 44); g.closePath(); g.fill();
+    g.fillStyle = blk ? '#4a4646' : '#e8d3a2'; g.fillRect(9, 34, 46, 4); g.fillStyle = blk ? '#333' : '#2f4a5a'; g.fillRect(15, 26, 34, 3);
     g.fillStyle = '#2a1609'; g.beginPath(); g.ellipse(32, 14, 6, 3, 0, 0, Math.PI * 2); g.fill();
-    g.strokeStyle = '#e8d3a2'; g.lineWidth = 2;
+    g.strokeStyle = blk ? '#4a4646' : '#e8d3a2'; g.lineWidth = 2;
     for (let x = 7; x <= 57; x += 5) { g.beginPath(); g.moveTo(x, 44); g.lineTo(x, 52); g.stroke(); }
   } else {
     let col = '#' + (HAT_COLORS[key] || HAT_COLORS.default).toString(16).padStart(6, '0');
@@ -2161,12 +2186,17 @@ function townMessage(m) {
     case 'loots': townState.loots = m.l; syncBags(); break;
     case 'tents': townState.tents = m.l; syncTents(); break;
     case 'horses': townState.horses = m.l; syncHorses(); break;
+    case 'healed':                     // the bleeding stops; a shot thigh limps for another 30 s
+      combat.bleedOuts = [];
+      if (combat.thighShot) { combat.thighShot = false; combat.noLegsUntil = Math.max(combat.noLegsUntil, nowS() + 30); }
+      updateCombat();
+      break;
     case 'chat': addChat(m.name, m.text, m.from === net.id); break;
     case 'me':
       townState.me = m;
       if (!Array.isArray(m.bar)) m.bar = [];
       setHatColor(rig.hat, m.hat); setHatColor(fpHat, m.hat);
-      if (rig.poncho) rig.poncho.visible = !!m.poncho;
+      setPoncho(rig, m.poncho);
       if (glassesUp && !(m.inv.glasses > 0)) setGlasses(false);    // sold or dropped
       if (compassOn && !(m.inv.compass > 0)) compassOn = false;
       if (tentHeld && !(m.inv.tent > 0)) tentHeld = false;
@@ -2227,6 +2257,12 @@ function findAction() {
     const d = dist(n.p);
     if (n.dead && n.loot > 0 && d < 2.3) consider(d, { label: `Search ${r.name}'s body ($${n.loot})`, go: () => townSend({ t: 'loot', lid: r.id }) });
     if (!n.dead && r.npc === 'merchant' && d < 3.2) consider(d, { label: `Trade with ${r.name}`, go: () => openShop(r) });
+    if (!n.dead && r.npc === 'clergy' && d < 3.2) {
+      const need = woundToMend(), title = (n.g === 'erika' ? 'Clergywoman ' : 'Clergyman ') + r.name;
+      const offer = healOffer && healOffer.from === r.id && healOffer.need === need && performance.now() < healOffer.until ? healOffer : null;
+      consider(d, offer ? { label: `Pay ${title} $${offer.price}`, go: () => { healOffer = null; townSend({ t: 'heal', need, pay: true }); } }
+        : { label: `Ask ${title} for help`, go: () => { if (need) healOffer = { need, price: need === 'heart' ? 200 : 75, until: performance.now() + 12000, from: r.id }; townSend({ t: 'heal', need }); } });
+    }
   }
   for (const r of net.playerList()) {
     const n = r.net; if (!n || n.dead) continue;
@@ -2334,7 +2370,7 @@ function renderPanels() {
   }
 }
 // one satchel slot; bar >= 0 for the 1-9 row
-const wearing = k => townState.me.hat === k || (k === 'poncho' && !!townState.me.poncho);
+const wearing = k => townState.me.hat === k || (!!k && townState.me.poncho === k);
 const itemOn = k => wearing(k) || (k === 'glasses' && glassesUp) || (k === 'compass' && compassOn) || (k === 'tent' && tentHeld);
 function slotHtml(k, bar) {
   const key = bar >= 0 ? `<span class="key">${bar + 1}</span>` : '';
@@ -2347,7 +2383,7 @@ function slotHtml(k, bar) {
 function useItem(k) {
   if (!usable(k) || !(townState.me.inv[k] > 0) || combat.dead) return;
   if (k.indexOf('hat_') === 0) net.send({ t: 'equip', item: townState.me.hat === k ? null : k });
-  else if (k === 'poncho') net.send({ t: 'wear', on: !townState.me.poncho });
+  else if (k === 'poncho' || k === 'poncho_black') net.send({ t: 'wear', item: k, on: townState.me.poncho !== k });
   else if (k === 'glasses') { setGlasses(!glassesUp); if (uiOpen === 'satchel') closePanel(); }
   else if (k === 'compass') compassOn = !compassOn;
   else if (k === 'tent') { if (riding) return; holdTent(!tentHeld); if (uiOpen === 'satchel') closePanel(); }
@@ -2609,7 +2645,14 @@ function animateHorse(h, dt, v) {
   const want = s > 4.5 ? LEG_OFF.gallop : LEG_OFF.walk;
   for (let i = 0; i < 4; i++) h.off[i] += (want[i] - h.off[i]) * Math.min(1, dt * 3);
   const amp = Math.min(1, s / 1.2) * (s > 4.5 ? 0.55 : 0.32);
+  if (!h.beat) h.beat = [0, 0, 0, 0];
+  const far = h.group.position.distanceTo(camera.position);
   for (let i = 0; i < 4; i++) {
+    const beat = Math.floor(h.phase + h.off[i] - 0.25);            // this hoof comes down (only the front two make a sound)
+    if (beat !== h.beat[i]) {
+      h.beat[i] = beat;
+      if (i < 2 && s > 0.3 && far < 45) sfx.hoof(Math.min(1, 0.45 + s * 0.06), groundHeightAt(h.group.position.x, h.group.position.z) > terrainHeight(h.group.position.x, h.group.position.z) + 0.05 ? 'wood' : 'sand', far);
+    }
     const ph = 2 * Math.PI * (h.phase + h.off[i]);
     B.up[i].rotation.x = amp * Math.sin(ph);
     B.low[i].rotation.x = -Math.max(0, Math.cos(ph)) * amp * (i < 2 ? 1.7 : 1.2);   // the knee folds as the leg swings forward
@@ -3014,7 +3057,7 @@ function update(dt, time) {
   const stepIdx = Math.floor(bobT / Math.PI);
   if (stepIdx !== lastStep) {
     lastStep = stepIdx;
-    if (grounded && hSpeed > 0.5) sfx.step(surface, crouching ? 0.3 : sprinting ? 1.0 : 0.65, !crouching);
+    if (grounded && hSpeed > 0.5 && !riding) sfx.step(surface, crouching ? 0.3 : sprinting ? 1.0 : 0.65, !crouching);
   }
   const walkAmt = grounded ? Math.min(1, hSpeed / 3) : 0;
   const bob = Math.sin(bobT) * (sprinting ? 0.06 : 0.035) * walkAmt * (1 - aimT * 0.7);

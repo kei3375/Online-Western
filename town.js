@@ -1,4 +1,4 @@
-// The town the server runs for everyone: NPCs (townsfolk, the merchant, three bandits, a gang of six extreme bandits), their combat,
+// The town the server runs for everyone: NPCs (townsfolk, the merchant, the clergyperson in the church, three bandits, a gang of six extreme bandits), their combat,
 // and each player's money, kills and satchel (inventory), loot on bodies, the eagle pickup and the
 // leaderboard. Players' own movement and shooting stay in their browsers; the server only hears about it.
 // Written for Node 12 (no ?. or ??).
@@ -12,12 +12,14 @@ const SLOTS = 81;                     // 9x9 satchel
 // the merchant's prices
 const SHOP = {
   hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200, poncho: 25, horse: 10,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000,
 };
+const HEAL_PRICE = { leg: 75, heart: 200 };   // what the clergyperson asks to stop a bleeding wound
+const isPoncho = k => k === 'poncho' || k === 'poncho_black';
 const HORSE_HP = 100;                 // a body shot takes 34, the head 100
 const HORSE_COLOURS = 6;              // coats the game can paint a horse in
 const isHat = k => typeof k === 'string' && k.indexOf('hat_') === 0 && !!SHOP[k];
-const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'poncho';   // can go on the 1-9 bar
+const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent' || isPoncho(k);   // can go on the 1-9 bar
 const BAR = 9;
 const CHAT_R = 15;                    // chat reaches players within 15 m
 const SMOKE_R = 50;                   // the gang's fire smokes while no player is this close
@@ -44,6 +46,7 @@ const WALLS = BOXES.filter(b => b[4] > 0.5);
 const PORCHES = BOXES.filter(b => b[4] <= 0.5);
 const STORE_SPOT = { x: 5.3, z: 10 };        // on the general store's porch, by the door
 const STORE_FRONT = { x: 2.2, z: 10 };       // in the street just in front of it
+const PULPIT = { x: 0, y: 0.96, z: -37.1 };  // inside the church, in front of the lectern, facing the door
 
 function terrainHeight(x, z) {               // same formula as the game
   const r = Math.hypot(x, z);
@@ -64,7 +67,7 @@ const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 265443576
 
 const ITEM_NAMES = {
   eagle: 'bald eagle', glasses: 'field glasses', compass: 'compass', tent: 'tent', hat_white: 'white hat', hat_red: 'red hat',
-  hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat', poncho: 'poncho',
+  hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat', poncho: 'poncho', poncho_black: 'black poncho',
 };
 const itemName = k => ITEM_NAMES[k] || k;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -115,7 +118,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   function player(id) {
     let p = players.get(id);
     if (!p) {
-      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, poncho: false, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0 };
+      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, poncho: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0 };
       players.set(id, p);
       sendMe(p);
       sendTo(id, { t: 'loots', l: lootList() });
@@ -132,7 +135,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     // the bar only holds items the player still has; a hat that's gone comes off
     for (let i = 0; i < BAR; i++) if (p.bar[i] && !(p.inv[p.bar[i]] > 0)) p.bar[i] = null;
     if (p.hat && !(p.inv[p.hat] > 0)) p.hat = null;
-    if (p.poncho && !(p.inv.poncho > 0)) p.poncho = false;
+    if (p.poncho && !(p.inv[p.poncho] > 0)) p.poncho = null;
     sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, bar: p.bar, hat: p.hat, poncho: p.poncho });
   }
   function addItem(p, item, n) {
@@ -224,6 +227,10 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     };
     if (role === 'civ') { n.money = Math.floor(rand(0, 36)); n.tag = name; }
     if (role === 'merchant') { n.hat = 'hat_blue'; n.tag = 'Merchant\n' + name; n.target = { x: STORE_FRONT.x, z: STORE_FRONT.z }; n.atStore = false; }
+    if (role === 'clergy') {          // stands at the pulpit and never leaves it
+      n.hat = 'hat_black'; n.pon = 'poncho_black'; n.tag = (kind === 'joe' ? 'Clergyman\n' : 'Clergywoman\n') + name;
+      n.x = PULPIT.x; n.y = PULPIT.y; n.z = PULPIT.z; n.ry = Math.PI;
+    }
     if (role === 'bandit' || role === 'extreme') {
       n.hat = 'hat_black'; n.bounty = role === 'extreme' ? Math.floor(rand(1, 501)) : Math.floor(rand(10, 101));
       n.tag = '$' + n.bounty + '\n' + name;
@@ -234,6 +241,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   }
   for (let i = 0; i < NPC_COUNT; i++) { const n = spawn('civ'); const p = clearSpot(5, 30); n.x = p.x; n.z = p.z; }
   spawn('merchant');
+  spawn('clergy');
   for (let i = 0; i < BANDIT_COUNT; i++) spawn('bandit');
   spawnGang();
 
@@ -566,6 +574,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   // ---------- townsfolk + merchant ----------
   function folkTick(n, dt) {
     const t = now();
+    if (n.role === 'clergy') { n.st = 'idle'; n.ts = 1; n.ry = Math.PI; return; }   // keeps to the pulpit, even when shooting starts
     if (t < n.fleeUntil) {
       if (!n.target) n.target = fleeTarget(n, n.x, n.z);
       if (n.target) { if (walkTo(n, 4.2, dt)) n.target = fleeTarget(n, n.x, n.z); } else { n.st = 'idle'; n.ts = 1; }
@@ -636,7 +645,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     const l = [];
     for (const n of npcs.values()) {
       l.push({
-        id: n.id, nm: n.name, tg: n.tag, r: n.role, g: n.kind, hat: n.hat,
+        id: n.id, nm: n.name, tg: n.tag, r: n.role, g: n.kind, hat: n.hat, pon: n.pon || 0,
         p: [r3(n.x), r3(n.y), r3(n.z)], ry: r3(n.ry), yaw: r3(n.ry), pitch: 0,
         st: n.st, ts: r3(n.ts), eq: n.eq, aimT: r3(n.aimT), recoil: r3(n.recoil || 0), reloadT: 0,
         dead: n.dead, loot: n.dead ? n.loot : 0,
@@ -787,6 +796,20 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         sendMe(p); boardJson = '';
         return true;
       }
+      case 'heal': {                   // the clergyperson stops a bleeding wound: first the price, then (pay) the help
+        let cl = null;
+        for (const n of npcs.values()) if (n.role === 'clergy' && !n.dead) cl = n;
+        if (!cl || p.dead || Math.hypot(cl.x - p.p[0], cl.z - p.p[2]) > 4) return true;
+        const say = text => sendTo(id, { t: 'chat', name: cl.tag.replace('\n', ' '), text, from: cl.id });
+        const price = HEAL_PRICE[m.need];
+        if (!price) { say('You look fine to me. Go in peace.'); return true; }
+        if (!m.pay) { say(price >= 200 ? `This looks difficult to fix. I can help you for no less then $${price}.` : `It's gonna be $${price}`); return true; }
+        if (p.money < price) { say('You don\'t have enough money.'); return true; }
+        p.money -= price; sendMe(p); boardJson = '';
+        sendTo(id, { t: 'healed', need: m.need });
+        say('There. Go in peace.');
+        return true;
+      }
       case 'give': {
         const q = players.get(m.to);
         const amount = Math.floor(Number(m.amount));
@@ -806,8 +829,10 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         sendMe(p);
         return true;
       }
-      case 'wear': {                   // the poncho on or off
-        p.poncho = !!m.on && p.inv.poncho > 0;
+      case 'wear': {                   // a poncho on or off (one at a time)
+        const k = isPoncho(m.item) ? m.item : 'poncho';
+        if (m.on && p.inv[k] > 0) p.poncho = k;
+        else if (p.poncho === k) p.poncho = null;
         sendMe(p);
         return true;
       }

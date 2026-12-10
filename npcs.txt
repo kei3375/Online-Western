@@ -26,6 +26,18 @@ merchant:
 - for now he drops no money after getting killed
 
 
+clergyman / clergywoman:
+- stands inside the church, in front of the lectern, facing the door; never leaves that spot (doesn't run from gunfire)
+- displayed name is "Clergyman\n[name from base]" or "Clergywoman\n[name from base]", matching the gender
+- can be of either gender
+- always wears a black hat and a black poncho
+- press E next to them to ask for help; if you're bleeding out they name a price, E again pays it and the bleeding stops:
+    - leg wound: "It's gonna be $75"
+    - heart wound (or heart and leg): "This looks difficult to fix. I can help you for no less then $200."
+    - not bleeding out: "You look fine to me. Go in peace."
+- the reason for the price is never said; a shot thigh still limps for 30s after the bleeding is stopped
+- if killed, a new one is at the pulpit after [10-15]s; drops no money
+
 bandits:
 - for now there's 3 of them on map (after dying respanws after [10-20]s)
 - display name is "$[10-100]\n[name from base]", the number represents bounty that magically appears in player's inventory after killing them

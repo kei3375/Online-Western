@@ -1,10 +1,12 @@
-- make church enterable
+- make the horse hoof sound different from player walking
+- add inside a church an npc that works like merchant, but instead of being merchant it's:
+    clergyman or clergywoman:
+    - displayed name is "Clergyman/Clergywoman\n[name from base corresponding with gender]"
+    - always with black hat
+    - always wearing black colored poncho
+    - if player is bleeding out they can pay clergyperson $75 to stop bleeding from leg and $200 to stop bleeding from heart
+    - it doesn't state the reason for the price, just says "It's gonna be $75" or "This looks difficult to fix. I can help you for no less then $200."
++ update the info about this npc in the npcs.txt file
+- add black colored poncho to store for $50
 
-- add this horse model:
-    https://www.cgtrader.com/items/5401075/download-page; it's already in the files; add to sources file
-    add horse that costs 10$ that can be ridden, that can die, when not mounted it will just stand in one place
-    controls of horse:
-        - press 'E' to get on and off of it
-        - 'W' to gain forward momentum
-        - 'S' to stop, and if it's already standing, then s to walk backwards as long as s is pressed
-        - 'A' and 'D' to turn left and right
+- once creator confirmed the horse sound as good, change the price of horse from $10 to $1000
