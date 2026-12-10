@@ -375,9 +375,6 @@ for (let i = 0; i < 16; i++) {
 // ---------- Collision obstacles (axis-aligned boxes) ----------
 // {minX,maxX,minZ,maxZ,top}  top = absolute height of the box's top surface
 const obstacles = [];
-function addObstacleFromBox(b) {
-  obstacles.push({ minX: b.min.x, maxX: b.max.x, minZ: b.min.z, maxZ: b.max.z, top: b.max.y });
-}
 
 // ---------- Western buildings ----------
 const woodTex = canvasTex(256, (g, s) => {
@@ -400,8 +397,6 @@ function woodMat(color, rx = 1, ry = 1) {
   const t = woodTex.clone(); t.needsUpdate = true; t.repeat.set(rx, ry);
   return new THREE.MeshStandardMaterial({ map: t, color, roughness: 0.9 });
 }
-const darkMat = new THREE.MeshStandardMaterial({ color: 0x2b1a0e, roughness: 0.9 });
-const glassMat = new THREE.MeshStandardMaterial({ color: 0x1d2530, roughness: 0.15, metalness: 0.4 });
 
 function signTex(text, bg, fg) {
   const c = document.createElement('canvas');
@@ -416,91 +411,92 @@ function signTex(text, bg, fg) {
   return t;
 }
 
-function box(w, h, d, mat, x, y, z, parent) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-  m.position.set(x, y, z);
-  m.castShadow = m.receiveShadow = true;
-  parent.add(m);
-  return m;
+// The buildings are models (see sources.txt), packed in assets.bin as models/town/<name>.glb and added
+// once the bundle has loaded. Their collision boxes and signs are here so the town works from the start.
+// Local frame: front faces +z, ground at y 0. Boxes are [x0, x1, z0, z1, top] in local metres, measured from
+// the models; tops of 0.5 or less are porches you can step onto. Keep town.js BOXES in step with these.
+const CHURCH_PEWS = [];                       // [x, z] of each pew: two rows either side of the aisle
+for (const z of [2.9, 1.7, 0.5, -0.7, -1.9]) for (const x of [-1.85, 1.85]) CHURCH_PEWS.push([x, z]);
+const TOWN_BUILDINGS = [
+  { model: 'saloon', x: -9.5, z: 2, rot: Math.PI / 2,
+    sign: { text: 'SALOON', bg: '#3b1d0c', fg: '#f3d28a', x: 0, y: 5.3, z: 3.7, w: 3.4 },
+    boxes: [[-3.7, 3.7, -3.7, 3.7, 6.9], [-3.7, 3.7, 3.7, 5.5, 0.15]] },
+  { model: 'store', x: 10, z: 10, rot: -Math.PI / 2,
+    sign: { text: 'GENERAL STORE', bg: '#efe3c4', fg: '#5a2a12', x: 0, y: 4.55, z: 3.66, w: 4.6 },
+    boxes: [[-3.05, 3.05, -3.6, 3.4, 5.5], [-3.1, 3.1, 3.4, 5.8, 0.32]] },
+  { model: 'sheriff', x: -9.5, z: -18, rot: Math.PI / 2,
+    sign: { text: 'SHERIFF', bg: '#1f1a14', fg: '#e8c45a', x: -1.78, y: 3.6, z: 3.62, w: 4.6 },
+    boxes: [[-4.6, 1.1, -3.8, 3.4, 5.6], [1.1, 5.0, -3.5, 0.5, 3.6], [-4.6, 1.2, 3.4, 5.9, 0.21]] },
+  // The church can be walked into: steps up to the door, a vestibule, the hall with its pews, the altar at the back.
+  // Its floor is 0.96 m up; the walls stand on the floor's edges. Props come from church_props.glb.
+  { model: 'church', x: 0, z: -34, rot: 0, y: 0.92,
+    boxes: [
+      [-3.6, -3.15, -5.6, 4.3, 10.1], [3.15, 3.6, -5.6, 4.3, 10.1], [-3.6, 3.6, -5.6, -5.39, 10.1],    // side and back walls
+      [-3.6, -0.8, 4.16, 4.3, 10.1], [0.8, 3.6, 4.16, 4.3, 10.1],                                       // front wall, either side of the way in
+      [-1.05, -0.84, 4.3, 5.5, 4.5], [0.84, 1.05, 4.3, 5.5, 4.5],                                        // vestibule walls
+      [-0.84, -0.5, 5.38, 5.5, 4.5], [0.5, 0.84, 5.38, 5.5, 4.5],                                        // either side of the door
+      [-3.15, 3.15, -5.39, 4.16, 0.96], [-0.84, 0.84, 4.16, 5.5, 0.96],                                  // floors
+      [-0.7, 0.7, 5.5, 6.05, 0.92], [-0.7, 0.7, 6.05, 6.35, 0.71], [-0.7, 0.7, 6.35, 6.55, 0.47], [-0.7, 0.7, 6.55, 6.88, 0.24],   // steps
+      [-1.5, 1.5, -5.39, -3.55, 1.08], [-0.35, 0.35, -4.3, -3.55, 2.3],                                  // altar step, lectern
+      ...CHURCH_PEWS.map(([x, z]) => [x - 1.27, x + 1.27, z - 0.24, z + 0.24, 1.44]),
+    ],
+    props: [
+      ...CHURCH_PEWS.map(([x, z]) => ({ name: 'pew', x, y: 0.96, z, ry: Math.PI })),
+      { name: 'door', x: -0.76, y: 0.96, z: 4.85, ry: Math.PI / 2 },          // swung open against the vestibule wall
+      { name: 'bowl', x: -1.2, y: 1.08, z: -4.9, fire: true }, { name: 'bowl', x: 1.2, y: 1.08, z: -4.9, fire: true },
+      { name: 'bible', x: 0, y: 2.24, z: -3.9, ry: 0.3 },
+    ] },
+];
+// a box in a building's frame -> the world's axis-aligned box (the buildings are turned in quarter turns)
+function buildingBox(t, [x0, x1, z0, z1, top]) {
+  const c = Math.round(Math.cos(t.rot)), s = Math.round(Math.sin(t.rot));
+  const xs = [x0 * c + z0 * s, x1 * c + z1 * s], zs = [-x0 * s + z0 * c, -x1 * s + z1 * c];
+  return { minX: t.x + Math.min(...xs), maxX: t.x + Math.max(...xs), minZ: t.z + Math.min(...zs), maxZ: t.z + Math.max(...zs), top };
 }
-
-// Local frame: front faces +z, width along x.
-function building({ x, z, rot, w, d, h, wood, trim, name, signBg, signFg, stories = 1, saloon = false }) {
-  const g = new THREE.Group();
-  g.position.set(x, 0, z);
-  g.rotation.y = rot;
-  scene.add(g);
-
-  const wallMat = woodMat(wood, w / 3, h / 3);
-  const trimMat = woodMat(trim, 2, 0.3);
-  const faceH = h + 1.8;
-
-  const body = box(w, h, d, wallMat, 0, h / 2, 0, g);
-  box(w + 0.3, 0.25, d + 0.3, trimMat, 0, h + 0.1, 0, g);                 // roof slab
-  const facade = box(w + 0.2, faceH, 0.25, woodMat(wood, w / 3, faceH / 3), 0, faceH / 2, d / 2 + 0.12, g);
-  box(w + 0.5, 0.3, 0.45, trimMat, 0, faceH + 0.1, d / 2 + 0.12, g);       // facade cap
-  const fz = d / 2 + 0.26;                                                // front face z
-
-  // Sign
-  const sign = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.82, w * 0.82 * 0.1875),
-    new THREE.MeshStandardMaterial({ map: signTex(name, signBg, signFg), roughness: 0.8 }));
-  sign.position.set(0, h + 0.55, fz + 0.01);
-  g.add(sign);
-
-  // Door
-  if (saloon) {          // swinging batwing doors
-    box(1.8, 2.6, 0.04, darkMat, 0, 1.6, fz, g);
-    box(0.85, 1.2, 0.06, trimMat, -0.45, 1.6, fz + 0.06, g);
-    box(0.85, 1.2, 0.06, trimMat, 0.45, 1.6, fz + 0.06, g);
-  } else {
-    box(1.3, 2.4, 0.06, darkMat, 0, 1.5, fz, g);
-    box(1.5, 0.15, 0.1, trimMat, 0, 2.75, fz + 0.02, g);
+for (const t of TOWN_BUILDINGS) {
+  t.group = new THREE.Group();
+  t.group.position.set(t.x, t.y || 0, t.z);
+  t.group.rotation.y = t.rot;
+  scene.add(t.group);
+  if (t.sign) {
+    const g = t.sign, sign = new THREE.Mesh(new THREE.PlaneGeometry(g.w, g.w * 0.1875),
+      new THREE.MeshStandardMaterial({ map: signTex(g.text, g.bg, g.fg), roughness: 0.8 }));
+    sign.position.set(g.x, g.y, g.z);
+    t.group.add(sign);
   }
-
-  // Windows
-  const winXs = [-w * 0.3, w * 0.3];
-  const addWindow = (wx, wy) => {
-    box(1.4, 1.6, 0.1, trimMat, wx, wy, fz, g);
-    box(1.1, 1.3, 0.12, glassMat, wx, wy, fz + 0.01, g);
-    box(0.06, 1.3, 0.14, trimMat, wx, wy, fz + 0.02, g);
-    box(1.1, 0.06, 0.14, trimMat, wx, wy, fz + 0.02, g);
-  };
-  winXs.forEach(wx => addWindow(wx, 1.8));
-  if (stories > 1) [-w * 0.3, 0, w * 0.3].forEach(wx => addWindow(wx, h - 1.4));
-
-  // Porch: floor, posts, roof
-  const pd = 2.6;
-  const porch = box(w + 0.4, 0.3, pd, woodMat(trim, w / 2, 1), 0, 0.15, fz + pd / 2, g);
-  const postH = stories > 1 ? h * 0.5 : 3.2;
-  [-w / 2, -w / 6, w / 6, w / 2].forEach(px => box(0.18, postH, 0.18, trimMat, px, postH / 2 + 0.3, fz + pd - 0.15, g));
-  if (stories > 1) {   // balcony with railing
-    box(w + 0.4, 0.2, pd, trimMat, 0, postH + 0.4, fz + pd / 2, g);
-    box(w + 0.4, 0.08, 0.08, trimMat, 0, postH + 1.4, fz + pd - 0.1, g);
-    for (let i = 0; i <= 14; i++) box(0.06, 1, 0.06, trimMat, -w / 2 - 0.2 + (i / 14) * (w + 0.4), postH + 0.95, fz + pd - 0.1, g);
-  } else {
-    const roof = box(w + 0.6, 0.12, pd + 0.3, trimMat, 0, postH + 0.4, fz + pd / 2, g);
-    roof.rotation.x = 0.08;
-  }
-
-  // Hitching rail
-  box(3, 0.1, 0.1, trimMat, w * 0.25, 1.0, fz + pd + 1.2, g);
-  box(0.12, 1.0, 0.12, trimMat, w * 0.25 - 1.4, 0.5, fz + pd + 1.2, g);
-  box(0.12, 1.0, 0.12, trimMat, w * 0.25 + 1.4, 0.5, fz + pd + 1.2, g);
-
-  // Collision
-  g.updateMatrixWorld(true);
-  addObstacleFromBox(new THREE.Box3().setFromObject(body));
-  addObstacleFromBox(new THREE.Box3().setFromObject(facade));
-  addObstacleFromBox(new THREE.Box3().setFromObject(porch));   // low: can be stepped onto
-  return g;
+  for (const bx of t.boxes) obstacles.push(buildingBox(t, bx));
 }
-
-building({ x: -11, z: 2, rot: Math.PI / 2, w: 11, d: 9, h: 7, stories: 2, saloon: true,
-  wood: 0xb07a4a, trim: 0x7a4a26, name: 'SALOON', signBg: '#3b1d0c', signFg: '#f3d28a' });
-building({ x: 10.5, z: 10, rot: -Math.PI / 2, w: 9, d: 7, h: 4.4,
-  wood: 0x9c8a6e, trim: 0x5e4a33, name: 'GENERAL STORE', signBg: '#efe3c4', signFg: '#5a2a12' });
-building({ x: -9.5, z: -18, rot: Math.PI / 2, w: 7.5, d: 6.5, h: 4.2,
-  wood: 0x8a5a3a, trim: 0x4a3020, name: 'SHERIFF', signBg: '#1f1a14', signFg: '#e8c45a' });
+async function loadTown(gltf, file) {
+  for (const t of TOWN_BUILDINGS) {
+    const m = (await gltf.parseAsync(file(`models/town/${t.model}.glb`), '')).scene;
+    m.traverse(o => {
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      for (const mat of [].concat(o.material)) { mat.metalness = 0; mat.roughness = Math.max(mat.roughness, 0.85); }
+    });
+    t.group.add(m);
+  }
+  // the church's door (open), pews, fire bowls and bible
+  const props = {};
+  (await gltf.parseAsync(file('models/town/church_props.glb'), '')).scene.traverse(o => { if (o.isMesh) props[o.name] = o; });
+  for (const t of TOWN_BUILDINGS) for (const pr of t.props || []) {
+    const src = props[pr.name];
+    if (!src) continue;
+    const m = src.clone();
+    m.position.set(pr.x, pr.y - (t.y || 0), pr.z); m.rotation.set(0, pr.ry || 0, 0);
+    m.castShadow = m.receiveShadow = true;
+    t.group.add(m);
+    if (pr.fire) {                     // a small flame and its glow
+      const f = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: 0xff9a3a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+      f.scale.set(0.45, 0.6, 1); f.position.set(pr.x, pr.y - (t.y || 0) + 0.45, pr.z);
+      t.group.add(f);
+      const l = new THREE.PointLight(0xffa050, 7, 11, 2); l.position.set(pr.x, pr.y - (t.y || 0) + 0.8, pr.z);
+      t.group.add(l);
+    }
+  }
+  buildHorseTemplate((await gltf.parseAsync(file('models/horse_model/horse_game.glb'), '')).scene);
+  syncHorses();
+}
 
 // A few barrels by the saloon
 const barrelMat = woodMat(0x8a5a30, 3, 1);
@@ -677,6 +673,7 @@ const CHARACTERS = {
 const player = new THREE.Group();  // feet at origin, faces -z
 player.visible = false;
 scene.add(player);
+const PONCHO = { neck: 1.34, lift: 0.04, turn: Math.PI / 2 };   // poncho model: fitting height (m), how far to raise it, turn so a point hangs in front
 const rig = { ready: false };      // the local player's avatar (filled in once assets load)
 const guns = [];                   // every revolver in the scene: { root, mixer, shoot, reload, muzzle, shotEnd }
 let fpGunData = null, tpGunData = null;
@@ -768,6 +765,10 @@ async function loadAssets() {
   const file = name => { const b = files.get(name); if (!b) throw new Error('missing ' + name); return b; };
   const animKeys = Object.keys(ANIM_FILES);
   assets.lowHonor = file('sounds/low.mp3');
+  assets.eagleCry = file('sounds/eagle.mp3');
+  assets.poncho = (await gltf.parseAsync(file('models/poncho/poncho_game.glb'), '')).scene;
+  assets.poncho.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material.side = THREE.DoubleSide; } });
+  await loadTown(gltf, file);
   const gun = await gltf.parseAsync(new TextDecoder().decode(file('models/revolver/GLTF/RevolverExport.gltf')), '');
   const animObjs = animKeys.map(k => fbx.parse(file(`models/anims/${ANIM_FILES[k]}.fbx`), ''));
 
@@ -912,6 +913,20 @@ function makeAvatar(group, kind = 'joe', bare = false) {
   av.holster.scale.setScalar(100);
   av.holster.position.fromArray(ch.holster);
   av.bones.Hips.add(av.holster);
+
+  // Poncho (hidden until worn): fitted to the rest pose, then fixed to the upper spine so it bends and turns with the torso
+  const poncho = assets.poncho.clone();
+  model.updateMatrixWorld(true);
+  const neckY = av.bones.Neck.getWorldPosition(new THREE.Vector3()).y - model.position.y;
+  const fit = neckY / PONCHO.neck * (ch.poncho || 1);
+  poncho.scale.setScalar(fit / model.scale.x);
+  poncho.position.y = PONCHO.lift / model.scale.x;
+  poncho.rotation.y = PONCHO.turn;
+  model.add(poncho);
+  poncho.updateMatrixWorld(true);
+  av.bones.Spine1.attach(poncho);
+  poncho.visible = false;
+  av.poncho = poncho;
 
   // Revolver starts in the holster
   av.gun = setupGun(SkeletonUtils.clone(assets.gun.scene), assets.gun.animations);
@@ -1083,6 +1098,7 @@ function swapLocalAvatar(kind) {
   tpGunData = rig.gun;
   attachGun(rig, equipped);
   setHatColor(rig.hat, townState.me.hat);
+  rig.poncho.visible = !!townState.me.poncho;
 }
 
 function setAnim(av, name, fade = 0.2) {
@@ -1109,6 +1125,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 function animateAvatar(av, dt, { yaw, pitch, aimT, recoil, reloadT, tw = 0, lk = 0 }) {
   for (const [bone, q] of av.rest) bone.quaternion.copy(q);   // undo last frame's tweaks on bones a clip doesn't animate
   av.mixer.update(dt);
+  av.model.position.set(0, 0, 0);
+  if (av.seat) seatAvatar(av);
   av.group.updateMatrixWorld(true);
   const rightDir = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   const b = av.bones;
@@ -1376,46 +1394,11 @@ const sfx = (() => {
   }
 
   // Raspy, descending raptor scream: "kee... keeeee-arrr"
-  function cry(t, dur, f0, f1, gain, r) {
-    const outG = ctx.createGain();
-    outG.gain.setValueAtTime(0.0001, t);
-    outG.gain.exponentialRampToValueAtTime(gain, t + 0.04);
-    outG.gain.setValueAtTime(gain, t + dur * 0.55);
-    outG.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.4;
-    bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const am = ctx.createGain(); am.gain.value = 0.6;
-    const rasp = ctx.createOscillator(); rasp.frequency.value = 62;
-    const raspG = ctx.createGain(); raspG.gain.value = 0.4;
-    rasp.connect(raspG); raspG.connect(am.gain);
-    const vib = ctx.createOscillator(); vib.frequency.value = 38;
-    const vibG = ctx.createGain(); vibG.gain.value = f0 * 0.035;
-    vib.connect(vibG);
-    const oscs = [0, 9].map(detune => {
-      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = detune;
-      o.frequency.setValueAtTime(f0, t);
-      o.frequency.linearRampToValueAtTime(f0 * 1.08, t + dur * 0.15);
-      o.frequency.exponentialRampToValueAtTime(f1, t + dur);
-      vibG.connect(o.frequency); o.connect(am);
-      return o;
-    });
-    am.connect(bp); bp.connect(outG);
-    const n = ctx.createBufferSource(); n.buffer = noiseBuf; n.loop = true;
-    const nf = ctx.createBiquadFilter(); nf.type = 'bandpass'; nf.Q.value = 3;
-    nf.frequency.setValueAtTime(f0, t); nf.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const ng = ctx.createGain(); ng.gain.value = 0.5;
-    n.connect(nf); nf.connect(ng); ng.connect(outG);
-    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 5000;
-    outG.connect(lp); route(lp, r);
-    [...oscs, rasp, vib, n].forEach(o => { o.start(t); o.stop(t + dur + 0.05); });
-  }
+  // the eagle's cry: the recording in assets/sounds/eagle.mp3, from where the bird is, echoing off the mesas
   function eagle(pan = 0, dist = 80) {
     if (!ok()) return;
-    const t = now();
     const g = Math.max(0.12, 0.35 * (1 / (1 + dist / 120)));
-    const r = { pan, wet: 0.9, echo: 0.35 };
-    cry(t, 0.24, 2500, 2800, g * 0.8, r);
-    cry(t + 0.38, 1.6, 3000, 1450, g, r);
+    sample('eagle', assets.eagleCry, g * 3.5, { route: { pan, wet: 0.9, echo: 0.35 } });
   }
   function eagleLoop() {
     const { pan, dist } = eagleSoundPos();
@@ -1426,16 +1409,25 @@ const sfx = (() => {
   function eagleShot(pan = 0, dist = 80) {        // a last cut-off screech
     if (!ok()) return;
     const g = Math.max(0.12, 0.35 * (1 / (1 + dist / 120)));
-    cry(now(), 0.45, 3200, 1900, g, { pan, wet: 0.9, echo: 0.35 });
+    sample('eagle', assets.eagleCry, g * 3.5, { route: { pan, wet: 0.9, echo: 0.35 }, cut: 0.6 });
   }
   // a recorded sound from the bundle (decoded the first time it plays)
   const decoded = new Map();
-  function sample(key, data, gain = 0.8) {
+  // opts.route: pan / reverb like the synthesized sounds; opts.cut: stop after that many seconds, fading out
+  function sample(key, data, gain = 0.8, opts = {}) {
     if (!ok() || !data) return;
     const play = buf => {
       const src = ctx.createBufferSource(); src.buffer = buf;
       const g = ctx.createGain(); g.gain.value = gain;
-      src.connect(g); g.connect(master); src.start();
+      src.connect(g);
+      if (opts.route) route(g, opts.route); else g.connect(master);
+      const t = now();
+      src.start(t);
+      if (opts.cut) {
+        g.gain.setValueAtTime(gain, t + opts.cut * 0.6);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + opts.cut);
+        src.stop(t + opts.cut + 0.05);
+      }
     };
     if (decoded.has(key)) play(decoded.get(key));
     else ctx.decodeAudioData(data.slice(0)).then(buf => { decoded.set(key, buf); play(buf); }).catch(() => {});
@@ -1578,6 +1570,7 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
   if (e.repeat || combat.dead) return;
   keys.add(e.code);
+  if (riding && (e.code === 'KeyS' || e.code === 'ArrowDown')) riding.back = riding.speed <= 0.05;   // from standing, S walks it backwards
   const playing = locked || clickToResume;
   if (playing && e.code === 'KeyQ' && joined && net.online()) openPanel('satchel');
   if (playing && e.code === 'KeyE' && action) action.go();
@@ -1592,9 +1585,9 @@ addEventListener('keydown', e => {
     if (fpGunData) { gunReload(fpGunData, 1.5); gunReload(tpGunData, 1.5); }
     net.send({ t: 'reload' });
   }
-  if ((e.code === 'KeyC' || e.code === 'ControlLeft') && (crouching || canCrouch())) { crouching = !crouching; sfx.crouch(); }
+  if ((e.code === 'KeyC' || e.code === 'ControlLeft') && !riding && (crouching || canCrouch())) { crouching = !crouching; sfx.crouch(); }
 });
-addEventListener('keyup', e => keys.delete(e.code));
+addEventListener('keyup', e => { keys.delete(e.code); if (riding && (e.code === 'KeyS' || e.code === 'ArrowDown')) riding.back = false; });
 
 // ---------- Shooting ----------
 const raycaster = new THREE.Raycaster();
@@ -1620,7 +1613,7 @@ function shoot() {
   showFlash(tmpV);
 
   raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-  const targets = [...shootTargets, ...net.hitMeshes];
+  const targets = [...shootTargets, ...net.hitMeshes, ...horseHitList()];
   if (eagleState.mode === 'alive') targets.push(eagleHitbox);
   const hit = raycaster.intersectObjects(targets, false)
     .find(h => !(h.object.userData.remote && h.object.userData.remote.net && h.object.userData.remote.net.dead));
@@ -1635,6 +1628,11 @@ function shoot() {
       crosshair.classList.add('hit'); setTimeout(() => crosshair.classList.remove('hit'), 180);
       msg.k = 'eagle'; msg.h = eagleBird.position.toArray(); msg.et = Date.now();
       shootEagle(eagleBird.position, 'You', msg.et);
+    } else if (hit.object.userData.horse) {
+      puff(hit.point, n, 0x6e0f0f, 6);
+      sfx.hitMarker();
+      crosshair.classList.add('hit'); setTimeout(() => crosshair.classList.remove('hit'), 180);
+      msg.target = hit.object.userData.horse; msg.k = 'body'; msg.part = hit.object.userData.part;
     } else if (victim) {
       puff(hit.point, n, 0x6e0f0f, 6);
       sfx.hitMarker();
@@ -1666,7 +1664,7 @@ function showFlash(at) {
 const NAMES = ['Tex', 'Slim', 'Dusty', 'Hank', 'Wyatt', 'Doc', 'Butch', 'Jesse', 'Cody', 'Rusty', 'Zeke', 'Boone'];
 const NAMES_F = ['Annie', 'Belle', 'Calamity', 'Pearl', 'Dolly', 'Ruby', 'Daisy', 'Hattie', 'Etta', 'Lottie', 'Josie', 'Clementine'];
 // What the town server tells this player: their money, kills and satchel, money lying about, the leaderboard
-const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [] };
+const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [], horses: [] };
 const net = (() => {
   const id = Math.random().toString(36).slice(2, 10);
   const nameOf = (pid, kind = 'joe') => {
@@ -1699,7 +1697,7 @@ const net = (() => {
       t: 's', p: [r3(pos.x), r3(pos.y), r3(pos.z)], ry: r3(player.rotation.y), yaw: r3(yaw), pitch: r3(pitch),
       aimT: r3(aimT), recoil: r3(recoil), reloadT: r3(reloadT),
       st: document.hidden && rig.state !== 'jump' ? idle : rig.state, ts: r3(rig.timeScale || 1), eq: equipped, dead: combat.dead,
-      tw: r3(rig.twist || 0), lk: rig.look || 0, hat: townState.me.hat || null,
+      tw: r3(rig.twist || 0), lk: rig.look || 0, hat: townState.me.hat || null, mt: riding ? riding.id : 0, pon: townState.me.poncho ? 1 : 0,
       ed: eagleState.mode !== 'down' ? undefined : [...eagleBird.position.toArray().map(r3), eagleState.backAt - Date.now()],
     });
   }
@@ -1757,7 +1755,7 @@ const net = (() => {
   function registerHits(r) {
     r.av.model.traverse(o => {
       if (!o.isMesh || !o.visible) return;
-      for (let p = o; p; p = p.parent) if (p === r.av.gun.root || p === r.av.hat) return;   // bullets pass the gun and hat
+      for (let p = o; p; p = p.parent) if (p === r.av.gun.root || p === r.av.hat || p === r.av.poncho) return;   // bullets pass the gun, hat and poncho
       o.userData.remote = r;
       hitMeshes.push(o);
     });
@@ -1874,15 +1872,19 @@ const net = (() => {
       r.group.rotation.y += d * Math.min(1, dt * 14);
       if (n.eq !== r.av.inHand) attachGun(r.av, n.eq);
       if (n.hat !== r.hatKey) { r.hatKey = n.hat; setHatColor(r.av.hat, n.hat); }
+      if (r.av.poncho.visible !== !!n.pon) r.av.poncho.visible = !!n.pon;
       if (!(n.st === 'jump' && r.av.state === 'jump')) setAnim(r.av, n.st, n.st === 'jump' ? 0.12 : 0.22);
       if (r.av.actions[n.st]) r.av.actions[n.st].timeScale = n.ts;
+      r.av.seat = !!n.mt && !n.dead;
       animateAvatar(r.av, dt, n);
       // a dead player topples over backwards and lies in the dust
       r.deadT = n.dead ? Math.min(1, (r.deadT || 0) + dt * 2.2) : 0;
       const fall = 1 - Math.pow(1 - r.deadT, 3);
       r.group.rotation.x = fall * Math.PI / 2;
-      r.av.model.position.y = 0.12 * fall;
+      r.av.model.position.y += 0.12 * fall;
       r.tag.visible = !n.dead;
+      if (r.tag.userData.y0 === undefined) r.tag.userData.y0 = r.tag.position.y;
+      r.tag.position.y = r.tag.userData.y0 + (r.av.seat ? 0.75 : 0);
     }
   }
 
@@ -2017,6 +2019,7 @@ function die(gaveUp = false) {
   closePanel(false);
   overlay.style.display = 'none'; restartBtn.hidden = true;
   aiming = false; crouching = false; keys.clear(); glassesUp = false; zooming = false; tentHeld = false;
+  getOff(false);                       // falls out of the saddle (the server sees the death and frees the horse)
   bleedoutEl.style.opacity = 0; bleedEl.style.opacity = 0;
   document.querySelectorAll('.caption').forEach(e => e.remove());
   deathEl.style.display = 'flex';
@@ -2058,7 +2061,7 @@ document.getElementById('rejoin').addEventListener('click', rejoin);
 // what the merchant sells (the server keeps the same list)
 const SHOP_PRICES = {
   hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, horse: 10,
 }, EAGLE_PRICE = 8;
 const HAT_INFO = 'Click (or press its 1-9 key) to wear it; again to take it off.';
 const ITEMS = {
@@ -2069,9 +2072,11 @@ const ITEMS = {
   hat_pink: { name: 'Pink hat', info: HAT_INFO }, hat_rainbow: { name: 'Rainbow hat', info: HAT_INFO },
   glasses: { name: 'Field glasses', info: 'Press its 1-9 key (or click) to take them out; hold right click to look through them, scroll to zoom.' },
   compass: { name: 'Compass', info: 'Press its 1-9 key (or click) to show or hide the compass at the top of the screen.' },
+  horse: { name: 'Horse', info: 'Waits in the street in front of the store. Anyone can ride any horse: E next to it to get on and off; W speeds up, S stops (and from standing backs up), A/D turn. One each.' },
+  poncho: { name: 'Poncho', info: 'Click (or press its 1-9 key) to put it on; again to take it off. Goes with any hat.' },
   tent: { name: 'Tent', info: 'Press its 1-9 key (or click) to carry it, then E to pitch it in front of you. You wake up there after dying until someone tears it down (F). One tent each: a new one takes the old one down.' },
 };
-const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent');
+const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'poncho');
 const iconCache = {};
 function itemIcon(key) {               // drawn once, as a little picture for the satchel and shop
   if (iconCache[key]) return iconCache[key];
@@ -2098,6 +2103,18 @@ function itemIcon(key) {               // drawn once, as a little picture for th
     g.fillStyle = '#d8c7a0'; g.beginPath(); g.moveTo(4, 54); g.lineTo(32, 12); g.lineTo(60, 54); g.closePath(); g.fill();
     g.fillStyle = '#4a3a26'; g.beginPath(); g.moveTo(24, 54); g.lineTo(32, 26); g.lineTo(40, 54); g.closePath(); g.fill();
     g.strokeStyle = '#5a4630'; g.lineWidth = 2; g.beginPath(); g.moveTo(32, 12); g.lineTo(32, 6); g.stroke();
+  } else if (key === 'horse') {
+    g.fillStyle = '#7a4a26';
+    g.beginPath(); g.ellipse(30, 30, 18, 9, 0, 0, Math.PI * 2); g.fill();                 // body
+    g.beginPath(); g.moveTo(42, 26); g.lineTo(52, 10); g.lineTo(60, 14); g.lineTo(50, 30); g.closePath(); g.fill();   // neck and head
+    for (const x of [16, 22, 38, 44]) g.fillRect(x, 34, 4, 22);                         // legs
+    g.fillStyle = '#2a1609'; g.beginPath(); g.moveTo(12, 26); g.lineTo(4, 44); g.lineTo(10, 44); g.closePath(); g.fill();  // tail
+  } else if (key === 'poncho') {
+    g.fillStyle = '#b5532c'; g.beginPath(); g.moveTo(32, 8); g.lineTo(60, 44); g.lineTo(4, 44); g.closePath(); g.fill();
+    g.fillStyle = '#e8d3a2'; g.fillRect(9, 34, 46, 4); g.fillStyle = '#2f4a5a'; g.fillRect(15, 26, 34, 3);
+    g.fillStyle = '#2a1609'; g.beginPath(); g.ellipse(32, 14, 6, 3, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#e8d3a2'; g.lineWidth = 2;
+    for (let x = 7; x <= 57; x += 5) { g.beginPath(); g.moveTo(x, 44); g.lineTo(x, 52); g.stroke(); }
   } else {
     let col = '#' + (HAT_COLORS[key] || HAT_COLORS.default).toString(16).padStart(6, '0');
     if (key === 'hat_rainbow') {
@@ -2143,11 +2160,13 @@ function townMessage(m) {
       break;
     case 'loots': townState.loots = m.l; syncBags(); break;
     case 'tents': townState.tents = m.l; syncTents(); break;
+    case 'horses': townState.horses = m.l; syncHorses(); break;
     case 'chat': addChat(m.name, m.text, m.from === net.id); break;
     case 'me':
       townState.me = m;
       if (!Array.isArray(m.bar)) m.bar = [];
       setHatColor(rig.hat, m.hat); setHatColor(fpHat, m.hat);
+      if (rig.poncho) rig.poncho.visible = !!m.poncho;
       if (glassesUp && !(m.inv.glasses > 0)) setGlasses(false);    // sold or dropped
       if (compassOn && !(m.inv.compass > 0)) compassOn = false;
       if (tentHeld && !(m.inv.tent > 0)) tentHeld = false;
@@ -2195,9 +2214,14 @@ function findAction() {
       go: () => { townSend({ t: 'use', item: 'tent', at: [sp.x, sp.z].map(v => Math.round(v * 1000) / 1000), ry: Math.round(sp.ry * 1000) / 1000 }); holdTent(false); },
     };
   }
+  if (riding) return { label: 'Get off your horse', go: () => getOff() };
   let best = null, bestD = Infinity;
   const consider = (d, a) => { if (d < bestD) { bestD = d; best = a; } };
   const dist = p => Math.hypot(p[0] - pos.x, p[2] - pos.z);
+  for (const h of horses.values()) {
+    const d = h.data, hd = Math.hypot(h.group.position.x - pos.x, h.group.position.z - pos.z);
+    if (!d.dead && !d.rider && hd < 2.6) consider(hd, { label: d.owner === net.id ? 'Ride your horse' : `Ride ${d.name || 'someone'}'s horse`, go: () => { townSend({ t: 'mount', hid: d.id }); getOn(h); } });
+  }
   for (const r of net.npcList()) {
     const n = r.net; if (!n) continue;
     const d = dist(n.p);
@@ -2303,14 +2327,15 @@ function renderPanels() {
         <span><button data-sell="1" ${eagles ? '' : 'disabled'}>Sell one</button><button data-sell="all" ${eagles ? '' : 'disabled'}>Sell all</button></span></div>
       <div class="shead">Buy</div>`;
     for (const k of Object.keys(SHOP_PRICES)) {
-      html += `<div class="srow"><img src="${itemIcon(k)}" alt=""><span class="sname">${ITEMS[k].name}<em>you have ${me.inv[k] || 0}</em></span><span class="sprice">$${SHOP_PRICES[k]}</span>
+      html += `<div class="srow"><img src="${itemIcon(k)}" alt=""><span class="sname">${ITEMS[k].name}<em>${k === 'horse' ? (townState.horses.some(h => h.owner === net.id && !h.dead) ? 'yours waits in town; a new one replaces it' : 'waits for you in the street') : `you have ${me.inv[k] || 0}`}</em></span><span class="sprice">$${SHOP_PRICES[k]}</span>
         <span><button data-buy="${k}" ${me.money >= SHOP_PRICES[k] ? '' : 'disabled'}>Buy</button></span></div>`;
     }
     document.getElementById('shop-body').innerHTML = html;
   }
 }
 // one satchel slot; bar >= 0 for the 1-9 row
-const itemOn = k => townState.me.hat === k || (k === 'glasses' && glassesUp) || (k === 'compass' && compassOn) || (k === 'tent' && tentHeld);
+const wearing = k => townState.me.hat === k || (k === 'poncho' && !!townState.me.poncho);
+const itemOn = k => wearing(k) || (k === 'glasses' && glassesUp) || (k === 'compass' && compassOn) || (k === 'tent' && tentHeld);
 function slotHtml(k, bar) {
   const key = bar >= 0 ? `<span class="key">${bar + 1}</span>` : '';
   const at = bar >= 0 ? ` data-bar="${bar}"` : '';
@@ -2322,9 +2347,10 @@ function slotHtml(k, bar) {
 function useItem(k) {
   if (!usable(k) || !(townState.me.inv[k] > 0) || combat.dead) return;
   if (k.indexOf('hat_') === 0) net.send({ t: 'equip', item: townState.me.hat === k ? null : k });
+  else if (k === 'poncho') net.send({ t: 'wear', on: !townState.me.poncho });
   else if (k === 'glasses') { setGlasses(!glassesUp); if (uiOpen === 'satchel') closePanel(); }
   else if (k === 'compass') compassOn = !compassOn;
-  else if (k === 'tent') { holdTent(!tentHeld); if (uiOpen === 'satchel') closePanel(); }
+  else if (k === 'tent') { if (riding) return; holdTent(!tentHeld); if (uiOpen === 'satchel') closePanel(); }
   renderPanels();
 }
 function holdTent(on) {                   // carry the tent (the gun and glasses go away); E pitches it
@@ -2356,7 +2382,7 @@ satEl.addEventListener('mouseover', e => {
   satHover = slot ? slot.dataset.item : null;
   if (!slot) { info.innerHTML = '&nbsp;'; return; }
   const k = slot.dataset.item, it = ITEMS[k] || { name: k, info: '' };
-  const state = townState.me.hat === k ? ' (wearing)' : itemOn(k) ? ' (in use)' : '';
+  const state = wearing(k) ? ' (wearing)' : itemOn(k) ? ' (in use)' : '';
   info.innerHTML = `<b>${it.name}</b>${state}<br>${it.info}`;
 });
 // drag and drop: onto a 1-9 slot, back into the satchel, or out of the satchel onto the ground
@@ -2472,6 +2498,243 @@ function syncTents() {
     m.position.fromArray(t.p); m.rotation.y = t.ry;
   }
   for (const [tid, m] of tentMeshes) if (!want.has(tid)) { scene.remove(m); tentMeshes.delete(tid); }
+}
+
+// ---------- Horses ----------
+// The horse model is a single standing sculpt: on load it gets a light skeleton (four legs with a knee each,
+// the neck, the tail) and skin weights worked out from where each vertex is, and the legs are swung in code.
+// Its frame: head towards -z (like a player), hooves on y 0.
+const HORSE_COATS = [0x6b4423, 0x8a4b22, 0x2e2622, 0x9c968e, 0xc49a5a, 0x4a3426];   // bay, chestnut, black, grey, palomino, dark bay
+const HORSE_MAX = 11, HORSE_ACC = 3.2, HORSE_BRAKE = 9, HORSE_BACK = 1.4, HORSE_TURN = 1.7;
+const LEG_OFF = { walk: [0, 0.5, 0.75, 0.25], gallop: [0.6, 0.5, 0.1, 0] };   // stride phase of each leg: LF, RF, LH, RH
+let horseTpl = null;                       // { scene, saddleY, saddleZ }
+const smooth01 = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+function buildHorseTemplate(src) {
+  let mesh = null;
+  src.updateMatrixWorld(true);
+  src.traverse(o => { if (o.isMesh && !mesh) mesh = o; });
+  const geo = mesh.geometry.clone();
+  geo.applyMatrix4(mesh.matrixWorld);
+  const P = geo.attributes.position, n = P.count;
+  // the four hooves: where the lowest vertices gather in each corner
+  const legs = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, k: 0 }));
+  const legOf = (x, z) => (z < 0.4 ? 0 : 2) + (x < 0 ? 0 : 1);
+  // the top of the back where the saddle goes, found with a ray straight down
+  const SADDLE_Z = 0.3;
+  const probe = new THREE.Raycaster(new THREE.Vector3(0, 4, SADDLE_Z), new THREE.Vector3(0, -1, 0));
+  const backHit = probe.intersectObject(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), false)[0];
+  const saddleY = backHit ? backHit.point.y : 1.6;
+  for (let i = 0; i < n; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    if (y < 0.35) { const l = legs[legOf(x, z)]; l.x += x; l.z += z; l.k++; }
+  }
+  for (const l of legs) { l.x /= l.k || 1; l.z /= l.k || 1; }
+  // bones: 0 root, 1-4 upper legs, 5-8 lower legs, 9 neck, 10 tail
+  const root = new THREE.Bone(), bones = [root];
+  const uppers = legs.map(l => { const b = new THREE.Bone(); b.position.set(l.x, 1.05, l.z); root.add(b); bones.push(b); return b; });
+  const lowers = uppers.map(u => { const b = new THREE.Bone(); b.position.set(0, 0.52 - 1.05, 0); u.add(b); bones.push(b); return b; });
+  const neck = new THREE.Bone(); neck.position.set(0, 1.45, -0.45); root.add(neck); bones.push(neck);
+  const tail = new THREE.Bone(); tail.position.set(0, 1.45, 1.18); root.add(tail); bones.push(tail);
+  const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4), col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i), li = legOf(x, z), l = legs[li];
+    const wN = y > 1.1 ? smooth01(-0.42, -0.8, z) : 0;
+    const wT = y > 0.9 ? smooth01(1.12, 1.3, z) : 0;
+    const wU = (1 - smooth01(0.88, 1.15, y)) * (1 - smooth01(0.3, 0.48, Math.abs(z - l.z))) * (1 - wN) * (1 - wT);
+    const wL = 1 - smooth01(0.42, 0.62, y);
+    const ws = [[0, Math.max(0, 1 - wU - wN - wT)], [1 + li, wU * (1 - wL)], [5 + li, wU * wL], [9, wN], [10, wT]]
+      .filter(w => w[1] > 0.001).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const sum = ws.reduce((a, w) => a + w[1], 0) || 1;
+    ws.forEach((w, k) => { si[i * 4 + k] = w[0]; sw[i * 4 + k] = w[1] / sum; });
+    if (!ws.length) sw[i * 4] = 1;
+    const shade = y < 0.42 ? 0.45 : wT > 0.5 ? 0.35 : 1;     // dark socks and tail
+    col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = shade;
+  }
+  geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+  geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = mesh.material.clone();
+  mat.vertexColors = true; mat.metalness = 0; mat.roughness = 0.75;
+  const skinned = new THREE.SkinnedMesh(geo, mat);
+  skinned.add(root);
+  skinned.updateMatrixWorld(true);
+  skinned.bind(new THREE.Skeleton(bones));
+  skinned.castShadow = true; skinned.receiveShadow = true; skinned.frustumCulled = false;
+  const scene = new THREE.Group();
+  scene.add(skinned);
+  // a simple saddle, blanket and stirrups
+  const leather = new THREE.MeshStandardMaterial({ color: 0x4a2a14, roughness: 0.7 });
+  const blanket = new THREE.MeshStandardMaterial({ color: 0x8c2f22, roughness: 0.95 });
+  const iron = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, metalness: 0.6, roughness: 0.5 });
+  const saddle = new THREE.Group();
+  const bl = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.04, 0.85), blanket); bl.position.y = 0.0;
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.1, 0.6), leather); seat.position.y = 0.06;
+  const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.16, 8), leather); horn.position.set(0, 0.16, -0.27);
+  const cantle = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.12, 0.06), leather); cantle.position.set(0, 0.15, 0.28);
+  saddle.add(bl, seat, horn, cantle);
+  for (const side of [-1, 1]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.55, 0.05), leather); strap.position.set(side * 0.33, -0.27, 0);
+    const stirrup = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.012, 6, 12), iron); stirrup.position.set(side * 0.33, -0.58, 0);
+    saddle.add(strap, stirrup);
+  }
+  saddle.position.set(0, saddleY - 0.01, SADDLE_Z);
+  saddle.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  root.add(saddle);                    // moves with the body's bob
+  horseTpl = { scene, saddleY: saddleY + 0.1, saddleZ: SADDLE_Z };
+}
+const horses = new Map();                  // id -> { group, inner, bones, data, phase, off, v, prev, deadT, hits }
+const horseHitMat = new THREE.MeshBasicMaterial({ visible: false });
+function makeHorse(d) {
+  const group = new THREE.Group(), inner = SkeletonUtils.clone(horseTpl.scene);
+  group.add(inner);
+  let skinned = null;
+  inner.traverse(o => { if (o.isSkinnedMesh) skinned = o; });
+  skinned.material = skinned.material.clone();
+  skinned.material.color.setHex(HORSE_COATS[d.c % HORSE_COATS.length] || HORSE_COATS[0]);
+  const b = skinned.skeleton.bones;
+  // bullets hit an invisible body and head around it
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.75, 1.95), horseHitMat); body.position.set(0, 1.3, 0.2);
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.6, 0.8), horseHitMat); head.position.set(0, 1.78, -0.85); head.rotation.x = -0.5;
+  body.userData = { horse: d.id, part: 'body' }; head.userData = { horse: d.id, part: 'head' };
+  group.add(body, head);
+  scene.add(group);
+  return { group, inner, bones: { root: b[0], up: b.slice(1, 5), low: b.slice(5, 9), neck: b[9], tail: b[10] }, data: d,
+    phase: Math.random(), off: [...LEG_OFF.walk], v: 0, prev: null, deadT: 0, hits: [body, head], t: Math.random() * 10 };
+}
+function animateHorse(h, dt, v) {
+  const s = Math.abs(v), B = h.bones;
+  h.t += dt;
+  const freq = s < 0.15 ? 0 : s < 4.5 ? 0.55 + s * 0.22 : 1.5 + s * 0.06;     // strides per second
+  h.phase += dt * freq * (v < 0 ? -1 : 1);
+  const want = s > 4.5 ? LEG_OFF.gallop : LEG_OFF.walk;
+  for (let i = 0; i < 4; i++) h.off[i] += (want[i] - h.off[i]) * Math.min(1, dt * 3);
+  const amp = Math.min(1, s / 1.2) * (s > 4.5 ? 0.55 : 0.32);
+  for (let i = 0; i < 4; i++) {
+    const ph = 2 * Math.PI * (h.phase + h.off[i]);
+    B.up[i].rotation.x = amp * Math.sin(ph);
+    B.low[i].rotation.x = -Math.max(0, Math.cos(ph)) * amp * (i < 2 ? 1.7 : 1.2);   // the knee folds as the leg swings forward
+  }
+  const gallop = smooth01(4, 7, s);
+  B.root.position.y = Math.abs(Math.sin(2 * Math.PI * h.phase)) * 0.06 * Math.min(1, s / 2);
+  B.root.rotation.x = Math.sin(2 * Math.PI * h.phase) * 0.05 * gallop;
+  B.neck.rotation.x = s < 0.15 ? Math.sin(h.t * 0.6) * 0.05 - 0.03 : Math.sin(4 * Math.PI * h.phase) * 0.06 * amp - 0.1 * gallop;
+  B.tail.rotation.y = Math.sin(h.t * 1.3) * 0.18 * (1 - gallop);
+  B.tail.rotation.x = -0.35 * gallop;
+}
+function syncHorses() {
+  if (!horseTpl) return;
+  const want = new Set();
+  for (const d of townState.horses) {
+    want.add(d.id);
+    let h = horses.get(d.id);
+    if (!h) { h = makeHorse(d); horses.set(d.id, h); h.group.position.fromArray(d.p); h.group.rotation.y = d.ry; }
+    h.data = d;
+  }
+  for (const [hid, h] of horses) if (!want.has(hid)) { scene.remove(h.group); horses.delete(hid); }
+  // the saddle we sit in was taken away, or the horse died under us
+  if (riding && performance.now() - riding.since > 1500) {
+    const d = townState.horses.find(x => x.id === riding.id);
+    if (!d || d.dead || d.rider !== net.id) getOff(false);
+  }
+}
+const horseHitList = () => {
+  const l = [];
+  for (const h of horses.values()) if (!h.data.dead && !(riding && riding.id === h.data.id)) l.push(...h.hits);
+  return l;
+};
+function updateHorses(dt) {
+  for (const h of horses.values()) {
+    const d = h.data, g = h.group;
+    if (riding && riding.id === d.id) { g.position.copy(pos); g.rotation.y = riding.ry; }
+    else if (d.rider && !d.dead) {
+      const r = net.playerList().find(x => x.id === d.rider);
+      if (r) { g.position.copy(r.group.position); g.rotation.y = r.group.rotation.y; }
+    } else {
+      tmpV.fromArray(d.p);
+      if (tmpV.distanceTo(g.position) > 4) g.position.copy(tmpV); else g.position.lerp(tmpV, Math.min(1, dt * 8));
+      let a = d.ry - g.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a));
+      g.rotation.y += a * Math.min(1, dt * 8);
+    }
+    // its speed along its heading, from how far it moved (works the same for every rider)
+    let v = 0;
+    if (h.prev && dt > 0) v = ((g.position.x - h.prev.x) * -Math.sin(g.rotation.y) + (g.position.z - h.prev.z) * -Math.cos(g.rotation.y)) / dt;
+    if (Math.abs(v) > 20) v = 0;
+    h.prev = (h.prev || new THREE.Vector3()).copy(g.position);
+    h.v += (v - h.v) * Math.min(1, dt * 6);
+    // a dead horse falls onto its side
+    h.deadT = d.dead ? Math.min(1, h.deadT + dt * 1.6) : 0;
+    const fall = 1 - Math.pow(1 - h.deadT, 3);
+    h.inner.rotation.z = fall * Math.PI / 2;
+    h.inner.position.y = 0.3 * fall;
+    animateHorse(h, dt, d.dead ? 0 : h.v);
+  }
+}
+// riding: { id, ry, speed, back (S held from standing: walking backwards), since }
+let riding = null;
+function getOn(h) {
+  riding = { id: h.data.id, ry: h.group.rotation.y, speed: 0, back: false, since: performance.now() };
+  pos.copy(h.group.position); vel.set(0, 0, 0);
+  if (tentHeld) holdTent(false);
+  crouching = false;
+}
+// off to the left of the horse (or the right, or behind it, whichever is clear)
+function getOff(tellServer = true) {
+  if (!riding) return;
+  const r = riding, h = horses.get(r.id);
+  riding = null;
+  if (tellServer) townSend({ t: 'dismount', hid: r.id, at: [pos.x, pos.y, pos.z].map(v => Math.round(v * 1000) / 1000), ry: Math.round(r.ry * 1000) / 1000 });
+  if (h) { h.data.p = [pos.x, pos.y, pos.z]; h.data.ry = r.ry; h.data.rider = null; }
+  const c = Math.cos(r.ry), s = Math.sin(r.ry), hx = pos.x, hz = pos.z;
+  for (const [ox, oz] of [[-c * 1.1, s * 1.1], [c * 1.1, -s * 1.1], [s * 2, c * 2], [-s * 2, -c * 2]]) {
+    const x = hx + ox, z = hz + oz;
+    pos.x = x; pos.z = z;
+    if (!blocked(x, z)) break;
+  }
+  pos.y = groundHeightAt(pos.x, pos.z);
+  vel.set(0, 0, 0);
+}
+// W gathers speed (kept when let go), S slows to a stop, S again from standing walks it backwards, A/D turn
+function rideControl(dt) {
+  const r = riding;
+  const w = keys.has('KeyW') || keys.has('ArrowUp'), s = keys.has('KeyS') || keys.has('ArrowDown');
+  const turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+  if (w && !s) { r.back = false; r.speed = Math.min(HORSE_MAX, Math.max(0, r.speed) + HORSE_ACC * dt); }
+  if (s) {
+    if (r.speed > 0) r.speed = Math.max(0, r.speed - HORSE_BRAKE * dt);
+    else if (r.back) r.speed = -HORSE_BACK;
+  } else if (r.speed < 0) r.speed = 0;
+  const dry = turn * HORSE_TURN * dt * (r.speed < -0.1 ? 0.6 : 1);
+  r.ry += dry;
+  if (!thirdPerson) yaw += dry;            // in first person the view turns with the horse; in third person the camera stays put
+  const fx = -Math.sin(r.ry), fz = -Math.cos(r.ry);
+  // its nose (or tail, going back) has to stay out of walls, and it won't climb more than a porch
+  const tip = r.speed >= 0 ? 1.25 : -1.25, nx = pos.x + fx * (r.speed * dt + tip), nz = pos.z + fz * (r.speed * dt + tip);
+  if (Math.abs(r.speed) > 0.01 && (blocked(nx, nz) || groundHeightAt(nx, nz) - terrainHeight(nx, nz) > 0.5)) r.speed = 0;
+  vel.x = fx * r.speed; vel.z = fz * r.speed;
+}
+// sit the rider in the saddle: hips onto the seat, thighs over the horse's sides, shins hanging by the stirrups
+const _ra = new THREE.Vector3(), _rb = new THREE.Vector3(), _rq = new THREE.Quaternion(), _rq2 = new THREE.Quaternion(), _rq3 = new THREE.Quaternion();
+function aimBone(bone, child, dir, groupQ) {
+  bone.getWorldPosition(_ra); child.getWorldPosition(_rb);
+  const cur = _rb.sub(_ra).normalize(), want = dir.clone().applyQuaternion(groupQ).normalize();
+  _rq.setFromUnitVectors(cur, want);
+  bone.getWorldQuaternion(_rq2);
+  _rq.multiply(_rq2);
+  bone.parent.getWorldQuaternion(_rq3);
+  bone.quaternion.copy(_rq3.invert().multiply(_rq));
+  bone.updateMatrixWorld(true);
+}
+const SEAT_DIRS = { LeftUpLeg: new THREE.Vector3(-0.85, -0.45, -0.5), LeftLeg: new THREE.Vector3(-0.3, -1, 0.08),
+  RightUpLeg: new THREE.Vector3(0.85, -0.45, -0.5), RightLeg: new THREE.Vector3(0.3, -1, 0.08) };
+const SEAT_CHILD = { LeftUpLeg: 'LeftLeg', LeftLeg: 'LeftFoot', RightUpLeg: 'RightLeg', RightLeg: 'RightFoot' };
+function seatAvatar(av) {
+  const b = av.bones, g = av.group;
+  g.updateMatrixWorld(true);
+  const hips = g.worldToLocal(b.Hips.getWorldPosition(new THREE.Vector3()));
+  av.model.position.set(-hips.x, (horseTpl ? horseTpl.saddleY : 1.6) + 0.06 - hips.y, (horseTpl ? horseTpl.saddleZ : 0.12) - hips.z);
+  av.model.updateMatrixWorld(true);
+  const gq = g.getWorldQuaternion(new THREE.Quaternion());
+  for (const k of ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg']) if (b[k] && b[SEAT_CHILD[k]]) aimBone(b[k], b[SEAT_CHILD[k]], SEAT_DIRS[k], gq);
 }
 
 // ---------- Compass across the top of the screen ----------
@@ -2644,6 +2907,20 @@ function updateCharacter(dt, hSpeed) {
   const rightDir = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
   const fwdSpeed = vel.dot(fwdDir), sideSpeed = vel.dot(rightDir);
   const aimPose = aiming || reloading > 0 || (equipped && hipAim > 0);
+  if (riding) {                         // in the saddle: facing the horse's way, the upper body turns towards the view
+    const st = aimPose ? 'aimIdle' : 'idle';
+    setAnim(rig, st, 0.22);
+    if (rig.actions[st]) rig.actions[st].timeScale = 1;
+    rig.timeScale = 1;
+    player.rotation.y = riding.ry;
+    const tw = yaw - riding.ry;
+    rig.twist = Math.max(-1.5, Math.min(1.5, Math.atan2(Math.sin(tw), Math.cos(tw))));
+    rig.look = thirdPerson ? 0 : 1;
+    rig.seat = true;
+    animateAvatar(rig, dt, { yaw, pitch, aimT, recoil, reloadT, tw: rig.twist, lk: rig.look });
+    return;
+  }
+  rig.seat = false;
   let state;
   if (!grounded) state = 'jump';
   else if (aimPose) {
@@ -2686,7 +2963,7 @@ const camTarget = new THREE.Vector3();
 function update(dt, time) {
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const strafe = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
-  const wantSprint = (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (fwd >= 0 || thirdPerson) && (fwd !== 0 || strafe !== 0) && !aiming && !(glassesUp && zooming) && canSprint();   // forward, sideways or diagonal; in 3rd person any way
+  const wantSprint = !riding && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (fwd >= 0 || thirdPerson) && (fwd !== 0 || strafe !== 0) && !aiming && !(glassesUp && zooming) && canSprint();   // forward, sideways or diagonal; in 3rd person any way
   if (wantSprint && crouching) { crouching = false; sfx.crouch(); }
   const speed = glassesUp && zooming ? CROUCH : aiming ? AIM_WALK : crouching ? CROUCH : wantSprint ? SPRINT : WALK;
 
@@ -2695,11 +2972,14 @@ function update(dt, time) {
   const len = Math.hypot(wx, wz);
   if (len > 0) { wx /= len; wz /= len; }
 
-  const accel = grounded ? 12 : 3;
-  vel.x += (wx * speed - vel.x) * Math.min(1, accel * dt);
-  vel.z += (wz * speed - vel.z) * Math.min(1, accel * dt);
+  if (riding) rideControl(dt);
+  else {
+    const accel = grounded ? 12 : 3;
+    vel.x += (wx * speed - vel.x) * Math.min(1, accel * dt);
+    vel.z += (wz * speed - vel.z) * Math.min(1, accel * dt);
+  }
 
-  if (keys.has('Space') && grounded && canJump()) {
+  if (keys.has('Space') && grounded && canJump() && !riding) {
     if (crouching) crouching = false;
     vel.y = JUMP_V; grounded = false;
     sfx.jump();
@@ -2784,12 +3064,13 @@ function update(dt, time) {
   updateCombat();
   crosshair.style.display = !looking && (!thirdPerson || aiming) ? 'block' : 'none';
 
-  const eyeH = EYE_H - 0.7 * crouchT;
+  const seatUp = riding && horseTpl ? horseTpl.saddleY - 0.9 : 0;       // in the saddle the eyes are that much higher
+  const eyeH = EYE_H - 0.7 * crouchT + seatUp;
   if (tp) {
-    camTarget.set(pos.x, pos.y + 1.55 - 0.5 * crouchT, pos.z);
+    camTarget.set(pos.x, pos.y + 1.55 - 0.5 * crouchT + seatUp, pos.z);
     const shoulder = 0.35 + 0.25 * aimT;
     camTarget.addScaledVector(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), equipped ? shoulder : 0);
-    const dist = 4.2 - (equipped ? 1.2 : 0) - 0.9 * aimT;
+    const dist = 4.2 - (equipped ? 1.2 : 0) - 0.9 * aimT + (riding ? 1.6 : 0);
     camera.position.set(
       camTarget.x + Math.sin(yaw) * Math.cos(pitch) * dist,
       camTarget.y - Math.sin(pitch) * dist,
@@ -2869,6 +3150,7 @@ function update(dt, time) {
 
   updateSmoke(dt);
   updateTentGhost();
+  updateHorses(dt);
   compassEl.style.display = compassOn && joined && !combat.dead ? 'block' : 'none';
   if (compassOn && joined && !combat.dead) drawCompass();
   updateTownUi();

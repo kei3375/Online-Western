@@ -8,7 +8,9 @@ A browser shooter with a first- or third-person view, set in a Wild West town, w
 - Characters: "Joe" (Cowboy) and "Erika" (Cowgirl) from Mixamo, with animations.
 - Weapon: a revolver with firing and reloading animations.
 - Hit system that depends on where the bullet lands.
-- Almost all sounds are synthesized in the browser; the only audio file is the honor-loss sound.
+- Town: a saloon, general store, sheriff's office and a church at the end of the street that you can walk into (low-poly models from CGTrader).
+- Horses: buy one for $10 and ride it.
+- Almost all sounds are synthesized in the browser; the only audio files are the honor-loss sound and the eagle's cry.
 
 **Live version:** http://144.24.174.135 (port 80)
 
@@ -28,9 +30,9 @@ A browser shooter with a first- or third-person view, set in a Wild West town, w
 | **left mouse button** | shoot (the first click draws the gun) |
 | `R` | reload (6 rounds) |
 | `V` | switch between 1st and 3rd person view |
-| `E` | pitch a tent you're carrying, search a body, pick up a money pouch or the eagle, trade with the merchant, give money to another player |
+| `E` | get on or off your horse, pitch a tent you're carrying, search a body, pick up a money pouch or the eagle, trade with the merchant, give money to another player |
 | `Q` | satchel (inventory); `Q` or `Esc` closes the satchel, the merchant window and the pause menu |
-| `1`–`9` | use the item on that slot of your bar (hat, field glasses, compass, tent) |
+| `1`–`9` | use the item on that slot of your bar (hat, poncho, field glasses, compass, tent) |
 | `Enter` | chat: type a message and press `Enter`; only players within 15 m hear it (`Esc` cancels) |
 | `F` | tear down a tent you're standing next to (yours or anyone's) |
 | `Esc` | pause (there you can change your name and character, or click **Die and start over** to die and start again); `Esc` again (or `Q`) returns to the game. `Esc` in the satchel or at the merchant closes the window and goes straight back to the game, without pausing. If the browser doesn't give the mouse back right away, "Click to look around" appears in the middle: one click restores looking around |
@@ -55,7 +57,9 @@ Everything below is run by the game server (`town.js`), so it works only with `n
 - **Money:** everyone starts with $0. Whoever dies leaves all their cash by the body; the killer (or anyone) takes it with `E`. When a player rejoins or leaves, the money stays on the ground as a pouch for 5 minutes.
 - **Satchel (`Q`):** a 9×9 grid in RDR2 style, with your money at the top (money takes no space). Items of the same kind share one slot (e.g. several eagles). With a full satchel you can't pick up a new kind of item.
 - **Hats:** bought from the merchant: white ($15), red ($20), black ($25), blue ($20), green ($20), purple ($30), pink ($30), rainbow ($75). Clicking one in the satchel (or pressing its `1`–`9` key) puts it on; again takes it off (back to the plain brown one). Other players see the colour.
-- **Bar (`1`–`9`):** the top row of the satchel. Hats, field glasses, compass and tent can go there, only by your choice: drag an item onto a slot, or point at it and press a number key (new items always go into the satchel, never onto the bar by themselves). Dragging an item back into the satchel takes it off the bar. While playing, the number keys use the items on it; the bar itself is not shown on screen, only in the satchel.
+- **Horse ($10):** bought from the merchant, it waits in the street in front of the store. One each: buying another sends the old one off. Anyone can ride any horse nobody is sitting on (the shop and the `E` prompt say whose it is). `E` next to it gets on, `E` in the saddle gets off (to the side); left alone it just stands where it was left. In the saddle: `W` gathers speed (up to about 11 m/s) and the speed is kept when you let go, `S` slows it to a stop, `S` again from standing walks it backwards for as long as it is held, `A`/`D` turn it (in first person the view turns with it; in third person the camera stays where you point it). You can draw and shoot from the saddle; the mouse still looks around. It won't walk into walls or up onto anything higher than a porch. It can be shot: three body shots or one to the head kill it, throwing the rider; the owner is told who did it, and the body is taken away after 30 s. Dying in the saddle frees the horse. When its owner leaves, the horse stays for 5 minutes.
+- **Poncho ($25):** worn the same way as a hat (click or its `1`–`9` key; again takes it off), and together with any hat. It hangs from the shoulders and moves with the upper body; other players see it.
+- **Bar (`1`–`9`):** the top row of the satchel. Hats, the poncho, field glasses, compass and tent can go there, only by your choice: drag an item onto a slot, or point at it and press a number key (new items always go into the satchel, never onto the bar by themselves). Dragging an item back into the satchel takes it off the bar. While playing, the number keys use the items on it; the bar itself is not shown on screen, only in the satchel.
 - **Dropping items:** right-click an item in the satchel drops one, `Shift`+right-click drops the whole stack, and dragging it out of the satchel window drops the stack too. It lands in front of you in the same bag a body's money turns into, and anyone can pick it up with `E` within 5 minutes. Nothing is dropped when you die (only money).
 - **Field glasses ($100):** their key takes them out (the gun goes away). Hold the right mouse button to look through them, and scroll to zoom further in or out. Left click or `Tab` puts them away and draws the gun.
 - **Compass ($75):** its key shows or hides a compass strip at the top of the screen with N, E, S, W and the points between them (north is the -z direction of the map).
@@ -70,7 +74,7 @@ Everything below is run by the game server (`town.js`), so it works only with `n
 NPC bodies use the same hit rules as players (head, heart, thigh, arm…).
 
 - **7 townsfolk:** walk around town, have names from `assets/man-names.txt` / `assets/women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. Killing a townsperson plays the honor-loss sound; after 10–15 s a new one appears in town.
-- **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles, sells hats. After death (carries nothing) a new one arrives after 10–15 s.
+- **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles; sells hats, the poncho, field glasses, the compass, tents and horses. After death (carries nothing) a new one arrives after 10–15 s.
 - **Bandits:** three, roaming outside town; a bounty ($10–100) and a name above the head, black hat. 9 in 10 are men. Now and then they raid someone in town (a player or a townsperson); a player outside town is attacked much more often. They aim quite well: up close they hit about 80% of the time, from afar less often (40% at least). For killing a bandit the bounty goes straight to your money, and $2–50 more is left by the body to take. A killed bandit never comes back: after 10–20 s a brand-new one appears (new name, character and bounty), and the server never reuses the names of killed bandits.
 - **Extreme bandits (the gang):** while no player is within 50 m of any of them, grey smoke rises from their camp, so you can find them from afar. Six, far from town (150–280 m from the centre). Bounty from $1 to $500, $2–50 by the body. They stick together: when walking they usually head towards the rest of the gang, and a new one usually appears next to the others. They don't raid the town, but they shoot at a player who comes within about 45 m. Whoever shoots one (even killing it with one shot) has the rest of the gang nearby (about 60 m) on their back. They don't chase a player back towards town. They don't respawn one by one, only as a whole gang: when the gang is beaten, six brand-new ones appear 30–60 s later at a new camp (at least 120 m from players). The gang is beaten when all are dead, or 1–2 are left and either they ran more than 60 m from where the last one fell, or only two have been left for a minute; those survivors join the new gang, so there are always six.
 - **Bandit movement:** they run only for a reason: a straight path to someone more than 30 m away, or a fresh wound (last 6 s). Otherwise they walk (during a chase with the gun drawn). After a sharp turn they walk for a moment, and they go around a building on one chosen side. They shoot standing still within 18 m and move on only when the target goes more than 24 m away. After a raid they walk away calmly, unless they've been shot.
@@ -108,7 +112,7 @@ The game turns the hit point into a body part by picking the skeleton bone close
 
 **Other players**
 - A killed player's body falls over and lies in the street.
-- Bullets pass through dead bodies and through hats.
+- Bullets pass through dead bodies, hats and ponchos (a horse takes the bullets that hit it, its rider's body the rest).
 - Everyone gets a message, e.g. "You shot Tex dead".
 
 ---
@@ -138,8 +142,9 @@ town.js             the server-run town: NPCs, money, satchels, loot, eagle, lea
 assets/man-names.txt    men's names (suggestions for players and NPC names)
 assets/women-names.txt  women's names
 sources.txt         where every model, animation, sound and library comes from
-build-assets.js     packs the models and the sound from assets/ into assets.bin
-assets.bin          packed models (generated, ~77 MB)
+build-assets.js     packs the models and the sounds from assets/ into assets.bin
+tools/convert-models.py  turns the downloaded CGTrader models into small game-ready GLBs (Blender)
+assets.bin          packed models (generated, ~80 MB)
 package.json        dependency: ws
 npcs.txt            NPC specification
 combat_system.txt   combat system specification
@@ -156,7 +161,13 @@ assets/models/      source models (licence forbids sharing them as files)
                       and her quiver of arrows is cut out on load
   anims/*.fbx         Mixamo animations (12 are used, see below)
   revolver/           CC0 revolver (loafbrr, OpenGameArt): GLTF with embedded textures
+  buildings/          CGTrader building set (OBJ + TGA, as downloaded)
+  church/             CGTrader church (zip as downloaded, unpacked into church/files/)
+  horse_model/        CGTrader horse (as downloaded) and horse_game.glb (made by tools/convert-models.py)
+  poncho/             CGTrader poncho (as downloaded) and poncho_game.glb (made by tools/convert-models.py)
+  town/               saloon, store, sheriff and church GLBs (made by tools/convert-models.py)
 assets/sounds/low.mp3  honor-loss sound (packed into assets.bin)
+assets/sounds/eagle.mp3  the eagle's cry (packed into assets.bin)
 backups/            .rar backups
 node_modules/       installed by npm install
 ```
@@ -177,6 +188,14 @@ This protects against simply downloading the files, not against a determined rev
 ```powershell
 node build-assets.js
 ```
+
+The buildings, the church and the poncho are first converted from the downloaded files with Blender 3.6 (metres, front facing +z, fewer triangles, 1024 px textures):
+
+```powershell
+& "C:\Program Files\Blender Foundation\Blender 3.6\blender.exe" -b -P tools/convert-models.py
+```
+
+Their collision boxes are in `TOWN_BUILDINGS` in `index.html` and, turned into world boxes, in `BOXES` in `town.js`: change both together.
 
 ---
 
@@ -247,5 +266,7 @@ Backups of the server folder are in `~/backups/` on the VPS.
 - **Characters and animations:** Mixamo (Adobe). They may be used in games, but the model and animation files themselves may not be shared, which is why only the scrambled `assets.bin` is published and served.
 - **Revolver:** CC0 (public domain), by loafbrr, OpenGameArt.
 - **Honor-loss sound** (`assets/sounds/low.mp3`): third-party sound, not licensed by this project.
-- **The rest of the world** is built in code, and the other sounds are synthesized with Web Audio: buildings, terrain, cacti, barrels, tumbleweeds, the eagle, the sky.
+- **Eagle cry** (`assets/sounds/eagle.mp3`): supplied by the creator; see `sources.txt`.
+- **Buildings, church, poncho and horse:** free CGTrader models under the "Royalty Free License (no AI)" (authors and links in `sources.txt`); like the Mixamo files, they ship only inside `assets.bin`.
+- **The rest of the world** is built in code, and the other sounds are synthesized with Web Audio: signs, terrain, cacti, barrels, tumbleweeds, the eagle, the sky.
 - **Libraries:** Three.js 0.160 (MIT, from the unpkg CDN) and `ws` (MIT).

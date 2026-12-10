@@ -12,10 +12,12 @@ const SLOTS = 81;                     // 9x9 satchel
 // the merchant's prices
 const SHOP = {
   hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, horse: 10,
 };
+const HORSE_HP = 100;                 // a body shot takes 34, the head 100
+const HORSE_COLOURS = 6;              // coats the game can paint a horse in
 const isHat = k => typeof k === 'string' && k.indexOf('hat_') === 0 && !!SHOP[k];
-const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent';   // can go on the 1-9 bar
+const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'poncho';   // can go on the 1-9 bar
 const BAR = 9;
 const CHAT_R = 15;                    // chat reaches players within 15 m
 const SMOKE_R = 50;                   // the gang's fire smokes while no player is this close
@@ -23,12 +25,17 @@ const EAGLE_PRICE = 8;
 const NPC_COUNT = 7, BANDIT_COUNT = 3, GANG_COUNT = 6
 const GANG_MIN = 150, GANG_MAX = 280;   // the extreme bandits' country, far out in the desert;
 
-// Walls of the town (x0, x1, z0, z1, top), taken from the game's own collision boxes.
+// Walls of the town (x0, x1, z0, z1, top): the game's TOWN_BUILDINGS boxes turned into world boxes, plus barrels and cacti.
 // Tall ones block walking and bullets; the low porches (top 0.3) can be walked onto.
 const BOXES = [
-  [-15.5, -6.5, -3.5, 7.5, 7], [-6.51, -6.25, -3.6, 7.6, 8.8], [-6.24, -3.64, -3.7, 7.7, 0.3],      // saloon
-  [7, 14, 5.5, 14.5, 4.4], [6.75, 7.01, 5.4, 14.6, 6.2], [4.14, 6.74, 5.3, 14.7, 0.3],             // general store
-  [-12.75, -6.25, -21.75, -14.25, 4.2], [-6.26, -6, -21.85, -14.15, 6], [-5.99, -3.39, -21.95, -14.05, 0.3], // sheriff
+  [-13.2, -5.8, -1.7, 5.7, 6.9], [-5.8, -4, -1.7, 5.7, 0.15],                                        // saloon
+  [6.6, 13.6, 6.95, 13.05, 5.5], [4.2, 6.6, 6.9, 13.1, 0.32],                                         // general store
+  [-13.3, -6.1, -19.1, -13.4, 5.6], [-13, -9, -23, -19.1, 3.6], [-6.1, -3.6, -19.2, -13.4, 0.21],     // sheriff
+  [-3.6, -3.15, -39.6, -29.7, 10.1], [3.15, 3.6, -39.6, -29.7, 10.1], [-3.6, 3.6, -39.6, -39.39, 10.1], [-3.6, -0.8, -29.84, -29.7, 10.1],   // church (walls, floors, steps, altar)
+  [0.8, 3.6, -29.84, -29.7, 10.1], [-1.05, -0.84, -29.7, -28.5, 4.5], [0.84, 1.05, -29.7, -28.5, 4.5], [-0.84, -0.5, -28.62, -28.5, 4.5],
+  [0.5, 0.84, -28.62, -28.5, 4.5], [-3.15, 3.15, -39.39, -29.84, 0.96], [-0.84, 0.84, -29.84, -28.5, 0.96], [-0.7, 0.7, -28.5, -27.95, 0.92],
+  [-0.7, 0.7, -27.95, -27.65, 0.71], [-0.7, 0.7, -27.65, -27.45, 0.47], [-0.7, 0.7, -27.45, -27.12, 0.24], [-1.5, 1.5, -39.39, -37.55, 1.08],
+  [-0.35, 0.35, -38.3, -37.55, 2.3],
   [-3.68, -2.92, 8.12, 8.88, 1], [-3.98, -3.22, 9.02, 9.78, 1], [3.22, 3.98, 1.82, 2.58, 1],       // barrels
   [50.67, 51.39, -26.32, -25.6, 50], [14.53, 15.33, 48.22, 49.03, 50], [26.78, 27.47, 38.16, 38.85, 50], // cacti
   [-32.87, -32.11, -13.53, -12.77, 50], [33.74, 34.42, 11.55, 12.23, 50],
@@ -57,7 +64,7 @@ const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 265443576
 
 const ITEM_NAMES = {
   eagle: 'bald eagle', glasses: 'field glasses', compass: 'compass', tent: 'tent', hat_white: 'white hat', hat_red: 'red hat',
-  hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat',
+  hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat', poncho: 'poncho',
 };
 const itemName = k => ITEM_NAMES[k] || k;
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -99,6 +106,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   const npcs = new Map();             // 'npc:N' -> npc
   const loots = new Map();            // money left on the ground: 'p:<player>' (a body) or 'bag:N' (a dropped bag, money or an item)
   const tents = new Map();            // 'tent:N' -> a player's tent, where they wake up
+  const horses = new Map();           // 'horse:N' -> a player's horse (one each): stands where it was left, anyone can ride it
   const respawns = [];                // { role, at }
   let gangDeathAt = null, gangBackAt = 0, gangFewSince = 0;   // where the last gang member fell; when the next gang rides in
   let seq = 0, eagle = null, boardJson = '', lootsDirty = true;
@@ -107,12 +115,14 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   function player(id) {
     let p = players.get(id);
     if (!p) {
-      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0 };
+      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, poncho: false, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0 };
       players.set(id, p);
       sendMe(p);
       sendTo(id, { t: 'loots', l: lootList() });
       for (const v of tents.values()) if (v.owner === id) v.goneAt = 0;   // back after a dropped connection
       sendTo(id, { t: 'tents', l: tentList() });
+      for (const v of horses.values()) if (v.owner === id) v.goneAt = 0;
+      sendTo(id, { t: 'horses', l: horseList() });
       if (eagle && eagle.taken && Date.now() < eagle.backAt) sendTo(id, { t: 'eagleTaken', et: eagle.et });
       boardJson = '';                  // resend the board so the newcomer gets it
     }
@@ -122,7 +132,8 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     // the bar only holds items the player still has; a hat that's gone comes off
     for (let i = 0; i < BAR; i++) if (p.bar[i] && !(p.inv[p.bar[i]] > 0)) p.bar[i] = null;
     if (p.hat && !(p.inv[p.hat] > 0)) p.hat = null;
-    sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, bar: p.bar, hat: p.hat });
+    if (p.poncho && !(p.inv.poncho > 0)) p.poncho = false;
+    sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, bar: p.bar, hat: p.hat, poncho: p.poncho });
   }
   function addItem(p, item, n) {
     p.inv[item] = (p.inv[item] || 0) + n;       // (onto the 1-9 bar only when the player puts it there)
@@ -156,6 +167,31 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     return l;
   }
   const sendTents = () => broadcast({ t: 'tents', l: tentList() });
+
+  // ---------- horses ----------
+  // Each player owns at most one horse, but anyone can ride any free one. A ridden horse moves with its rider: the rider's state updates carry its position, so other players
+  // place it under them. The list below is sent whenever a horse is bought, mounted, left, shot dead or taken away.
+  function horseList() {
+    const l = [];
+    for (const v of horses.values()) l.push({ id: v.id, owner: v.owner, name: v.name, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry), c: v.c, rider: v.rider, dead: v.dead });
+    return l;
+  }
+  const sendHorses = () => broadcast({ t: 'horses', l: horseList() });
+  function getOff(v, at, ry) {                      // the rider gets off: the horse stays where they left it
+    if (at) { v.x = at[0]; v.y = at[1]; v.z = at[2]; }
+    if (typeof ry === 'number' && isFinite(ry)) v.ry = ry;
+    v.rider = null;
+  }
+  // a spot in the street in front of the general store for a newly bought horse, clear of walls and other horses
+  function horseSpot() {
+    for (let k = 0; k < 40; k++) {
+      const x = STORE_FRONT.x - rand(0.5, 2.5), z = STORE_FRONT.z + rand(-5, 5);
+      if (inside(x, z, BOXES, 1.4)) continue;
+      if ([...horses.values()].some(v => Math.hypot(v.x - x, v.z - z) < 2.2)) continue;
+      return { x, z };
+    }
+    return { x: STORE_FRONT.x - 1.5, z: STORE_FRONT.z };
+  }
 
   // ---------- NPCs ----------
   function usedNames() { const s = new Set(); for (const n of npcs.values()) s.add(n.name); return s; }
@@ -574,6 +610,11 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     let tentsGone = false;
     for (const v of tents.values()) if (v.goneAt && t > v.goneAt) { tents.delete(v.id); tentsGone = true; }   // owner never came back
     if (tentsGone) sendTents();
+    let horsesGone = false;
+    for (const v of horses.values()) {
+      if ((v.goneAt && t > v.goneAt) || (v.dead && t > v.diedAt + 30)) { horses.delete(v.id); horsesGone = true; }   // owner never came back / the body is taken away
+    }
+    if (horsesGone) sendHorses();
 
     // the gang's camp fire smokes while nobody is near them
     let smoke = null;
@@ -627,6 +668,10 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         if (typeof m.n === 'string') p.name = m.n;
         const wasDead = p.dead;
         p.dead = !!m.dead;
+        for (const v of horses.values()) if (v.rider === id) {
+          if (p.dead || (!m.mt && t - v.mountedAt > 1.5)) { getOff(v); sendHorses(); }   // died in the saddle (or the client says it got off; not a state sent before it knew)
+          else { v.x = p.p[0]; v.y = p.p[1]; v.z = p.p[2]; if (typeof m.ry === 'number' && isFinite(m.ry)) v.ry = m.ry; }
+        }
         p.seen = true;
         const body = loots.get('p:' + id);
         if (wasDead && !p.dead && body) { body.body = false; body.until = t + 300; lootsDirty = true; }   // they rode on: the money stays as a bag
@@ -636,6 +681,19 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         if (typeof m.target === 'string' && m.target.indexOf('npc:') === 0 && typeof m.part === 'string') {
           const n = npcs.get(m.target);
           if (n) npcHit(n, m.part, { type: 'player', id });
+        }
+        if (typeof m.target === 'string' && m.target.indexOf('horse:') === 0) {
+          const v = horses.get(m.target);
+          if (v && !v.dead) {
+            v.hp -= m.part === 'head' ? 100 : 34;
+            if (v.hp <= 0) {
+              v.dead = true; v.diedAt = t; v.rider = null;
+              const o = players.get(v.owner);
+              if (o && o.id !== id) tell(o, `${p.name || 'Someone'} shot your horse dead`);
+              else if (o) tell(o, 'You shot your own horse');
+              sendHorses();
+            }
+          }
         }
         if (m.k === 'eagle' && typeof m.et === 'number' && (!eagle || Date.now() > eagle.backAt)) {
           eagle = { et: m.et, taken: false, backAt: m.et + eagleWait(m.et) };
@@ -707,6 +765,16 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
           const price = SHOP[m.item];
           if (!price) return true;
           if (p.money < price) { tell(p, 'Not enough money'); return true; }
+          if (m.item === 'horse') {    // not carried: it waits in the street; one each, a new one replaces the old
+            let replaced = false;
+            for (const v of horses.values()) if (v.owner === id) { horses.delete(v.id); replaced = !v.dead || replaced; }
+            const sp = horseSpot(), hid = 'horse:' + (++seq);
+            horses.set(hid, { id: hid, owner: id, name: p.name, x: sp.x, y: groundAt(sp.x, sp.z), z: sp.z, ry: Math.PI / 2,
+              c: Math.floor(rand(0, HORSE_COLOURS)), hp: HORSE_HP, dead: false, diedAt: 0, rider: null, mountedAt: 0, goneAt: 0 });
+            p.money -= price; sendMe(p); boardJson = ''; sendHorses();
+            tell(p, replaced ? 'Your new horse waits in front of the store; the old one was sent off' : 'Your horse waits in front of the store');
+            return true;
+          }
           if (!canHold(p, m.item)) { tell(p, 'Your satchel is full'); return true; }
           p.money -= price; addItem(p, m.item, 1);
         } else {
@@ -735,6 +803,11 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
       case 'equip': {
         if (m.item === null) p.hat = null;
         else if (isHat(m.item) && p.inv[m.item] > 0) p.hat = m.item;
+        sendMe(p);
+        return true;
+      }
+      case 'wear': {                   // the poncho on or off
+        p.poncho = !!m.on && p.inv.poncho > 0;
         sendMe(p);
         return true;
       }
@@ -788,6 +861,22 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         }
         return true;
       }
+      case 'mount': {                  // E next to a horse: anyone can ride any horse that nobody is sitting on
+        const v = horses.get(m.hid);
+        if (!v || v.dead || p.dead) return true;
+        for (const o of horses.values()) if (o.rider === id) return true;   // already in a saddle
+        if (v.rider || Math.hypot(v.x - p.p[0], v.z - p.p[2]) > 4) return true;
+        v.rider = id; v.mountedAt = t; sendHorses();
+        return true;
+      }
+      case 'dismount': {               // E in the saddle: the horse stays where it is (at: its spot, ry: its heading)
+        const v = horses.get(m.hid);
+        if (!v || v.rider !== id) return true;
+        const ok = Array.isArray(m.at) && m.at.length === 3 && m.at.every(n => typeof n === 'number' && isFinite(n)) && Math.hypot(m.at[0] - v.x, m.at[2] - v.z) < 15;
+        getOff(v, ok ? m.at : null, Number(m.ry));
+        sendHorses();
+        return true;
+      }
       case 'chat': {                   // heard by everyone within 15 m
         if (typeof m.text !== 'string' || p.dead) return true;
         const text = m.text.replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
@@ -807,6 +896,9 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     const body = loots.get('p:' + id);
     if (body) { body.body = false; body.until = now() + 300; lootsDirty = true; }
     for (const v of tents.values()) if (v.owner === id) v.goneAt = now() + 300;   // taken down if they don't come back
+    let rode = false;
+    for (const v of horses.values()) if (v.owner === id) { v.goneAt = now() + 300; if (v.rider) { v.rider = null; rode = true; } }
+    if (rode) sendHorses();
     players.delete(id);
     for (const n of npcs.values()) if (n.prey && n.prey.type === 'player' && n.prey.id === id) n.prey = null;
     boardJson = '';

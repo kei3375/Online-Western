@@ -1,1 +1,10 @@
-- replace eagle sound with ./assets/sounds/eagle.mp3
+- make church enterable
+
+- add this horse model:
+    https://www.cgtrader.com/items/5401075/download-page; it's already in the files; add to sources file
+    add horse that costs 10$ that can be ridden, that can die, when not mounted it will just stand in one place
+    controls of horse:
+        - press 'E' to get on and off of it
+        - 'W' to gain forward momentum
+        - 'S' to stop, and if it's already standing, then s to walk backwards as long as s is pressed
+        - 'A' and 'D' to turn left and right

@@ -5,10 +5,23 @@ za $100 lornetka
 możliwość wyrzucania przedmiotów
 kompas za $75
 chat pod enterem
+ this horse model
+    https://www.cgtrader.com/items/5401075/download-page
 ------
+za $1000 koń
 więcej jakichś questów
 dodanie koni
 za $6000 dom
-za $1000 koń
 medyk który może zatrzymać wykrwiawianie po trafieniu w udo
 zakładanie gangów (gang ma wspólny spawnpoint)
+----
+can we do something to make the loading time faster and game smoother
+ without reducing game quality, especially the multiplayer aspect?
+
+
+ --
+
+
+
+this tumbleweed (optionally)
+ https://sketchfab.com/3d-models/tumbleweed-e9fa341c64fe4626b5d5b0052b0c0b64

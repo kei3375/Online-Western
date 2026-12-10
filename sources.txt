@@ -18,9 +18,23 @@ Revolver: "Revolver Game Asset" by loafbrr, CC0 (public domain)
   https://loafbrr.itch.io/revolver
   assets/models/revolver/ (original download: assets/models/raw/revolver.zip)
 
+Buildings, clothing and the horse from CGTrader, "Royalty Free License (no AI)" (horse: see below): free to use in the game, but the files
+themselves may not be shared, so like the Mixamo files they stay out of the repository and ship only inside assets.bin.
+  - "Western Styled Building Low Poly Game Ready Models - Set of 3" by ninokiboom (OBJ, 2048x2048 TGA textures)
+      https://www.cgtrader.com/free-3d-models/exterior/historic-exterior/western-styled-building-low-poly-game-ready-models-set-of-3
+  - "1800s Western Church Low-Poly" by c-rickett (OBJ, 2k PNG textures; the grassland skin is used)
+      https://www.cgtrader.com/free-3d-models/architectural/decoration/1800s-western-church-low-poly
+  - "Poncho" by Guy-In-a-Poncho (Blend / FBX / glTF, 4096x4096 PBR textures; cut to ~6.6k triangles and 1024 px for the game)
+      https://www.cgtrader.com/free-3d-models/character/clothing/poncho-1c21d221-d114-47b6-8896-df861ccfbac6
+  - "Animation ready Horse basemesh" by sidahearne (OBJ / FBX / ZTL / STL, ambient-occlusion map only; the game tints it
+    and builds its skeleton in code). Free; licence not checked on the model page yet (the link below is its download page).
+      https://www.cgtrader.com/items/5401075/download-page
+
 Sounds
   - assets/sounds/low.mp3   honor-loss sound from Red Dead Redemption 2 (Rockstar Games), supplied by the creator;
                             original download link unknown. Copyrighted, not licensed by this project.
+  - assets/sounds/eagle.mp3 the eagle's cry (played while it circles, and cut short when it is shot); supplied by the
+                            creator, original download link not recorded yet.
   - assets/sounds/high.mp3  honor-gain sound, same origin; not used by the game.
   - Every other sound is synthesized in the browser with the Web Audio API (index.html, "Sound").
 
