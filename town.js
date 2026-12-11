@@ -62,6 +62,12 @@ function groundAt(x, z) {
   for (const b of PORCHES) if (x > b[0] && x < b[1] && z > b[2] && z < b[3]) return b[4];
   return terrainHeight(x, z);
 }
+// the floor someone standing at height y drops things onto (the church's is too high to count as a porch)
+function floorAt(x, y, z) {
+  let top = groundAt(x, z);
+  for (const b of BOXES) if (b[4] <= y + 0.35 && b[4] > top && x > b[0] && x < b[1] && z > b[2] && z < b[3]) top = b[4];
+  return top;
+}
 // A new eagle turns up 25-60 s after the shot; same formula as the game, so everyone agrees
 const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 2654435761) >>> 0) % 35001;
 
@@ -100,7 +106,10 @@ function readNames(file, fallback) {
   } catch (e) { return fallback; }
 }
 
-module.exports = function createTown({ root, broadcast, sendTo }) {
+const isUid = v => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v);
+
+// saveFile: where the players' belongings are kept between visits and server restarts (none: only in memory)
+module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   const NAMES = {
     joe: readNames(path.join(root, 'assets', 'man-names.txt'), ['Tex', 'Slim', 'Dusty', 'Hank']),
     erika: readNames(path.join(root, 'assets', 'women-names.txt'), ['Annie', 'Belle', 'Pearl', 'Ruby']),
@@ -114,11 +123,105 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
   let gangDeathAt = null, gangBackAt = 0, gangFewSince = 0;   // where the last gang member fell; when the next gang rides in
   let seq = 0, eagle = null, boardJson = '', lootsDirty = true;
 
+  // ---------- saved players ----------
+  // Each browser has a secret UUID; what its player owns is kept under it. The UUID is never sent to other
+  // players: they only see the id of the current visit (p.id), which also marks whose tent or horse it is.
+  const profiles = new Map();         // uid -> { name, kind, money, kills, inv, bar, hat, poncho, tent, horse, seen }
+  let savedJson = '', saving = false;
+  if (saveFile && fs.existsSync(saveFile)) {
+    try {
+      savedJson = fs.readFileSync(saveFile, 'utf8');
+      const all = JSON.parse(savedJson);
+      for (const uid of Object.keys(all)) if (isUid(uid)) profiles.set(uid, all[uid]);
+    } catch (e) {                     // never overwrite a file we couldn't read: put it aside
+      console.error('Could not read the saved players:', e.message);
+      savedJson = '';
+      try { fs.renameSync(saveFile, saveFile + '.bad-' + Date.now()); } catch (err) { console.error(err.message); }
+    }
+  }
+  const packTent = v => ({ x: r3(v.x), z: r3(v.z), ry: r3(v.ry) });
+  const packHorse = v => ({ x: r3(v.x), z: r3(v.z), ry: r3(v.ry), c: v.c, hp: v.hp });
+  function remember(p) {
+    if (!p.uid) return;
+    let tent = null, horse = null;
+    for (const v of tents.values()) if (v.owner === p.id) tent = packTent(v);
+    for (const v of horses.values()) if (v.owner === p.id && !v.dead) horse = packHorse(v);
+    profiles.set(p.uid, { name: p.name, kind: p.kind, money: p.money, kills: p.kills, inv: Object.assign({}, p.inv), bar: p.bar.slice(),
+      hat: p.hat, poncho: p.poncho, tent, horse, seen: Math.floor(now()) });
+  }
+  // the owner is away: their tent or horse changed (null: it's gone for good)
+  function rememberAway(v, what, value) {
+    const f = v.uid && v.goneAt ? profiles.get(v.uid) : null;
+    if (f) f[what] = value;
+  }
+  function saveText() {
+    for (const p of players.values()) remember(p);
+    for (const v of horses.values()) if (!v.dead) rememberAway(v, 'horse', packHorse(v));   // someone may have ridden it off
+    const all = {};
+    for (const [uid, f] of profiles) {
+      const empty = !f.money && !f.kills && !f.tent && !f.horse && !Object.keys(f.inv).length;
+      if (empty && now() - f.seen > 30 * 86400) { profiles.delete(uid); continue; }         // looked in once, owns nothing
+      all[uid] = f;
+    }
+    return JSON.stringify(all);
+  }
+  function save() {                    // written next to the file first, so a crash can't leave half of it
+    if (!saveFile || saving) return;
+    const text = saveText();
+    if (text === savedJson) return;
+    saving = true;
+    fs.writeFile(saveFile + '.tmp', text, { mode: 0o600 }, err => {
+      if (err) { saving = false; console.error('Could not save the players:', err.message); return; }
+      fs.rename(saveFile + '.tmp', saveFile, err2 => {
+        saving = false;
+        if (err2) console.error('Could not save the players:', err2.message); else savedJson = text;
+      });
+    });
+  }
+  function saveNow() {                 // the server is shutting down
+    if (!saveFile) return;
+    try { fs.writeFileSync(saveFile + '.last', saveText(), { mode: 0o600 }); fs.renameSync(saveFile + '.last', saveFile); }
+    catch (e) { console.error('Could not save the players:', e.message); }
+  }
+  if (saveFile) { fs.mkdirSync(path.dirname(saveFile), { recursive: true }); setInterval(save, 5000); }
+  // what the join screen suggests to a returning player
+  function profile(uid) {
+    if (!isUid(uid)) return null;
+    for (const p of players.values()) if (p.uid === uid && p.name) return { name: p.name, kind: p.kind };
+    const f = profiles.get(uid);
+    return f && f.name ? { name: f.name, kind: f.kind } : null;
+  }
+  // a browser with a UUID connects: hand back what it had, including a tent or horse still standing in town
+  function onJoin(id, uid) {
+    if (!isUid(uid) || players.has(id)) return;
+    const f = profiles.get(uid);
+    let tent = null, horse = null;
+    for (const v of tents.values()) if (v.uid === uid) { v.owner = id; v.goneAt = 0; tent = v; }
+    for (const v of horses.values()) if (v.uid === uid) { v.owner = id; v.goneAt = 0; if (!v.dead) horse = v; }
+    if (f && f.tent && !tent) {
+      const tid = 'tent:' + (++seq);
+      tents.set(tid, { id: tid, owner: id, uid, name: f.name, x: f.tent.x, y: groundAt(f.tent.x, f.tent.z), z: f.tent.z, ry: f.tent.ry, goneAt: 0 });
+    }
+    if (f && f.horse && !horse) {
+      const hid = 'horse:' + (++seq);
+      horses.set(hid, { id: hid, owner: id, uid, name: f.name, x: f.horse.x, y: groundAt(f.horse.x, f.horse.z), z: f.horse.z, ry: f.horse.ry,
+        c: f.horse.c, hp: f.horse.hp, dead: false, diedAt: 0, rider: null, mountedAt: 0, goneAt: 0 });
+    }
+    player(id, uid);
+    sendTents(); sendHorses();         // they belong to this visit's id now
+  }
+
   // ---------- players ----------
-  function player(id) {
+  function player(id, uid) {
     let p = players.get(id);
     if (!p) {
-      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, poncho: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0 };
+      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, poncho: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0,
+        uid: uid || null, kind: 'joe' };
+      const f = uid && profiles.get(uid);
+      if (f) {
+        p.name = f.name; p.kind = f.kind; p.money = f.money; p.kills = f.kills; p.hat = f.hat; p.poncho = f.poncho;
+        p.inv = Object.assign({}, f.inv); p.bar = f.bar.slice();
+      }
       players.set(id, p);
       sendMe(p);
       sendTo(id, { t: 'loots', l: lootList() });
@@ -137,6 +240,15 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     if (p.hat && !(p.inv[p.hat] > 0)) p.hat = null;
     if (p.poncho && !(p.inv[p.poncho] > 0)) p.poncho = null;
     sendTo(p.id, { t: 'me', money: p.money, kills: p.kills, inv: p.inv, bar: p.bar, hat: p.hat, poncho: p.poncho });
+  }
+  // a new name goes onto their tent and horse too
+  function rename(p, name) {
+    p.name = name;
+    let tent = false, horse = false;
+    for (const v of tents.values()) if (v.owner === p.id && v.name !== name) { v.name = name; tent = true; }
+    for (const v of horses.values()) if (v.owner === p.id && v.name !== name) { v.name = name; horse = true; }
+    if (tent) sendTents();
+    if (horse) sendHorses();
   }
   function addItem(p, item, n) {
     p.inv[item] = (p.inv[item] || 0) + n;       // (onto the 1-9 bar only when the player puts it there)
@@ -617,11 +729,13 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     for (let i = respawns.length - 1; i >= 0; i--) if (t >= respawns[i].at) { spawn(respawns[i].role); respawns.splice(i, 1); }
     for (const v of loots.values()) if (v.until && t > v.until) { loots.delete(v.id); lootsDirty = true; }
     let tentsGone = false;
-    for (const v of tents.values()) if (v.goneAt && t > v.goneAt) { tents.delete(v.id); tentsGone = true; }   // owner never came back
+    for (const v of tents.values()) if (v.goneAt && t > v.goneAt) { rememberAway(v, 'tent', packTent(v)); tents.delete(v.id); tentsGone = true; }   // owner still away: it's back when they are
     if (tentsGone) sendTents();
     let horsesGone = false;
     for (const v of horses.values()) {
-      if ((v.goneAt && t > v.goneAt) || (v.dead && t > v.diedAt + 30)) { horses.delete(v.id); horsesGone = true; }   // owner never came back / the body is taken away
+      const away = v.goneAt && t > v.goneAt && !v.rider;       // owner still away (and nobody riding it): it's back when they are
+      if (away && !v.dead) rememberAway(v, 'horse', packHorse(v));
+      if (away || (v.dead && t > v.diedAt + 30)) { horses.delete(v.id); horsesGone = true; }   // (or a dead one's body is taken away)
     }
     if (horsesGone) sendHorses();
 
@@ -674,7 +788,8 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     switch (m.t) {
       case 's': {
         if (Array.isArray(m.p) && m.p.length === 3 && m.p.every(v => typeof v === 'number' && isFinite(v))) p.p = m.p;
-        if (typeof m.n === 'string') p.name = m.n;
+        if (typeof m.n === 'string' && m.n !== p.name) rename(p, m.n);
+        if (m.g === 'joe' || m.g === 'erika') p.kind = m.g;
         const wasDead = p.dead;
         p.dead = !!m.dead;
         for (const v of horses.values()) if (v.rider === id) {
@@ -697,6 +812,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
             v.hp -= m.part === 'head' ? 100 : 34;
             if (v.hp <= 0) {
               v.dead = true; v.diedAt = t; v.rider = null;
+              rememberAway(v, 'horse', null);
               const o = players.get(v.owner);
               if (o && o.id !== id) tell(o, `${p.name || 'Someone'} shot your horse dead`);
               else if (o) tell(o, 'You shot your own horse');
@@ -778,7 +894,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
             let replaced = false;
             for (const v of horses.values()) if (v.owner === id) { horses.delete(v.id); replaced = !v.dead || replaced; }
             const sp = horseSpot(), hid = 'horse:' + (++seq);
-            horses.set(hid, { id: hid, owner: id, name: p.name, x: sp.x, y: groundAt(sp.x, sp.z), z: sp.z, ry: Math.PI / 2,
+            horses.set(hid, { id: hid, owner: id, uid: p.uid, name: p.name, x: sp.x, y: groundAt(sp.x, sp.z), z: sp.z, ry: Math.PI / 2,
               c: Math.floor(rand(0, HORSE_COLOURS)), hp: HORSE_HP, dead: false, diedAt: 0, rider: null, mountedAt: 0, goneAt: 0 });
             p.money -= price; sendMe(p); boardJson = ''; sendHorses();
             tell(p, replaced ? 'Your new horse waits in front of the store; the old one was sent off' : 'Your horse waits in front of the store');
@@ -855,8 +971,20 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         p.inv[item] -= n; if (!p.inv[item]) delete p.inv[item];
         const a = Number(m.ry) || 0;           // just in front of them
         const x = p.p[0] - Math.sin(a) * 0.9, z = p.p[2] - Math.cos(a) * 0.9;
-        dropItem(x, groundAt(x, z), z, item, n);
+        dropItem(x, floorAt(x, p.p[1], z), z, item, n);
         sendMe(p);
+        return true;
+      }
+      case 'dropMoney': {              // leave some of their money on the ground, in a pouch anyone can pick up
+        const n = Math.floor(Number(m.amount));
+        if (!(n >= 1) || p.dead) return true;
+        if (n > p.money) { tell(p, 'Not enough money'); return true; }
+        p.money -= n;
+        const a = Number(m.ry) || 0;
+        const x = p.p[0] - Math.sin(a) * 0.9, z = p.p[2] - Math.cos(a) * 0.9;
+        dropBag(x, floorAt(x, p.p[1], z), z, n);
+        sendMe(p); boardJson = '';
+        tell(p, `Dropped $${n}`);
         return true;
       }
       case 'use': {                    // pitch a tent (at: just in front of them): they wake up there until it is torn down
@@ -870,7 +998,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
         for (const v of tents.values()) if (v.owner === id) { tents.delete(v.id); replaced = true; }   // one tent each: the old one comes down
         p.inv.tent--; if (!p.inv.tent) delete p.inv.tent;
         const tid = 'tent:' + (++seq);
-        tents.set(tid, { id: tid, owner: id, name: p.name, x, y: groundAt(x, z), z, ry: Number(m.ry) || 0, goneAt: 0 });
+        tents.set(tid, { id: tid, owner: id, uid: p.uid, name: p.name, x, y: groundAt(x, z), z, ry: Number(m.ry) || 0, goneAt: 0 });
         sendMe(p); sendTents();
         tell(p, replaced ? 'Tent pitched; your old tent came down' : 'Tent pitched: you will wake up here');
         return true;
@@ -878,6 +1006,7 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
       case 'tear': {                   // F next to a tent tears it down
         const v = tents.get(m.tid);
         if (!v || p.dead || Math.hypot(v.x - p.p[0], v.z - p.p[2]) > 3.5) return true;
+        rememberAway(v, 'tent', null);
         tents.delete(v.id); sendTents();
         if (v.owner === id) tell(p, 'You tore down your tent');
         else {
@@ -918,15 +1047,28 @@ module.exports = function createTown({ root, broadcast, sendTo }) {
     }
   }
   function onLeave(id) {
+    const p = players.get(id);
+    if (!p) return;
+    remember(p);
     const body = loots.get('p:' + id);
     if (body) { body.body = false; body.until = now() + 300; lootsDirty = true; }
     for (const v of tents.values()) if (v.owner === id) v.goneAt = now() + 300;   // taken down if they don't come back
     let rode = false;
-    for (const v of horses.values()) if (v.owner === id) { v.goneAt = now() + 300; if (v.rider) { v.rider = null; rode = true; } }
+    for (const v of horses.values()) {
+      if (v.owner === id) v.goneAt = now() + 300;
+      if (v.rider === id) { v.rider = null; rode = true; }     // whoever's horse it is, its rider is gone
+    }
     if (rode) sendHorses();
     players.delete(id);
     for (const n of npcs.values()) if (n.prey && n.prey.type === 'player' && n.prey.id === id) n.prey = null;
     boardJson = '';
   }
-  return { onMessage, onLeave };
+  // TESTING ONLY (remove later): add_money(n) in the browser console; server.js lets it through on a local server only
+  function addMoney(id, n) {
+    const p = players.get(id);
+    if (!p || !Number.isSafeInteger(n)) return;
+    p.money = Math.min(1e9, Math.max(0, p.money + n));
+    sendMe(p); boardJson = '';
+  }
+  return { onMessage, onJoin, onLeave, profile, saveNow, addMoney };
 };

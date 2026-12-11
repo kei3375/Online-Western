@@ -1,6 +1,9 @@
 # Installed by npm install
 node_modules/
 
+# Players' belongings, written by the server (holds their secret UUIDs)
+data/
+
 # Local backups
 backups/
 

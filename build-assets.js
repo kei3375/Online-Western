@@ -10,7 +10,7 @@ const zlib = require('zlib');
 const ROOT = __dirname;
 const ANIMS = ['breathing_idle', 'walking', 'standard_run', 'jump', 'crouch_idle', 'crouch_walk_forward',
   'pistol_idle', 'pistol_walk', 'pistol_walk_backward', 'pistol_strafe', 'pistol_strafe_2', 'pistol_run'];
-const FILES = ['sounds/low.mp3', 'sounds/eagle.mp3', 'models/joe.fbx', 'models/erika.fbx', 'models/revolver/GLTF/RevolverExport.gltf',
+const FILES = ['sounds/low.mp3', 'sounds/high.mp3', 'sounds/eagle.mp3', 'models/joe.fbx', 'models/erika.fbx', 'models/revolver/GLTF/RevolverExport.gltf',
   'models/town/saloon.glb', 'models/town/store.glb', 'models/town/sheriff.glb', 'models/town/church.glb', 'models/town/church_props.glb', 'models/horse_model/horse_game.glb',
   'models/poncho/poncho_game.glb', ...ANIMS.map(a => `models/anims/${a}.fbx`)];
 

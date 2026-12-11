@@ -10,7 +10,7 @@ A browser shooter with a first- or third-person view, set in a Wild West town, w
 - Hit system that depends on where the bullet lands.
 - Town: a saloon, general store, sheriff's office and a church at the end of the street that you can walk into (low-poly models from CGTrader).
 - Horses: buy one for $1000 and ride it.
-- Almost all sounds are synthesized in the browser; the only audio files are the honor-loss sound and the eagle's cry.
+- Almost all sounds are synthesized in the browser; the only audio files are the honor-loss and honor-gain sounds and the eagle's cry.
 
 **Live version:** http://144.24.174.135 (port 80)
 
@@ -54,27 +54,30 @@ An eagle circles high above the town and can be shot down.
 
 Everything below is run by the game server (`town.js`), so it works only with `node server.js`, not with a plain file server.
 
+- **Saved players:** on the first visit the browser makes a secret UUID and keeps it in `localStorage`. The server stores the player's name, character, money, kills, satchel, bar, worn hat and poncho, tent and horse under it in `data/players.json` (every 5 s and when it stops), so they survive closing the browser and restarting the server; the join screen suggests the same name and character. Clearing the browser's site data, or another browser or computer, means a new player. The UUID is sent only to the server, never to other players. The same browser can play in one tab at a time: opening the game in another tab takes over from the first one.
+- **Changing your name** (pause screen) renames your tent and horse too.
 - **Money:** everyone starts with $0. Whoever dies leaves all their cash by the body; the killer (or anyone) takes it with `E`. When a player rejoins or leaves, the money stays on the ground as a pouch for 5 minutes.
 - **Satchel (`Q`):** a 9×9 grid in RDR2 style, with your money at the top (money takes no space). Items of the same kind share one slot (e.g. several eagles). With a full satchel you can't pick up a new kind of item.
 - **Hats:** bought from the merchant: white ($15), red ($20), black ($25), blue ($20), green ($20), purple ($30), pink ($30), rainbow ($75). Clicking one in the satchel (or pressing its `1`–`9` key) puts it on; again takes it off (back to the plain brown one). Other players see the colour.
-- **Horse ($1000):** bought from the merchant, it waits in the street in front of the store. One each: buying another sends the old one off. Anyone can ride any horse nobody is sitting on (the shop and the `E` prompt say whose it is). `E` next to it gets on, `E` in the saddle gets off (to the side); left alone it just stands where it was left. In the saddle: `W` gathers speed (up to about 11 m/s) and the speed is kept when you let go, `S` slows it to a stop, `S` again from standing walks it backwards for as long as it is held, `A`/`D` turn it (in first person the view turns with it; in third person the camera stays where you point it). You can draw and shoot from the saddle; the mouse still looks around. It won't walk into walls or up onto anything higher than a porch. It can be shot: three body shots or one to the head kill it, throwing the rider; the owner is told who did it, and the body is taken away after 30 s. Dying in the saddle frees the horse. When its owner leaves, the horse stays for 5 minutes.
+- **Horse ($1000):** bought from the merchant, it waits in the street in front of the store. One each: buying another sends the old one off. Anyone can ride any horse nobody is sitting on (the shop and the `E` prompt say whose it is). `E` next to it gets on, `E` in the saddle gets off (to the side); left alone it just stands where it was left. In the saddle: `W` gathers speed (up to about 11 m/s) and the speed is kept when you let go, `S` slows it to a stop, `S` again from standing walks it backwards for as long as it is held, `A`/`D` turn it (in first person the view turns with it; in third person the camera stays where you point it). You can draw and shoot from the saddle; the mouse still looks around. It won't walk into walls or up onto anything higher than a porch. It can be shot: three body shots or one to the head kill it, throwing the rider; the owner is told who did it, and the body is taken away after 30 s. Dying in the saddle frees the horse. When its owner leaves, the horse stays for 5 minutes (longer while someone is riding it), then it's gone until the owner returns and is back where it last stood. If it's shot while the owner is away, it's lost.
 - **Black poncho ($50):** the same poncho dyed black. One poncho is worn at a time: putting one on takes the other off.
 - **Poncho ($25):** worn the same way as a hat (click or its `1`–`9` key; again takes it off), and together with any hat. It hangs from the shoulders and moves with the upper body; other players see it.
 - **Bar (`1`–`9`):** the top row of the satchel. Hats, the poncho, field glasses, compass and tent can go there, only by your choice: drag an item onto a slot, or point at it and press a number key (new items always go into the satchel, never onto the bar by themselves). Dragging an item back into the satchel takes it off the bar. While playing, the number keys use the items on it; the bar itself is not shown on screen, only in the satchel.
 - **Dropping items:** right-click an item in the satchel drops one, `Shift`+right-click drops the whole stack, and dragging it out of the satchel window drops the stack too. It lands in front of you in the same bag a body's money turns into, and anyone can pick it up with `E` within 5 minutes. Nothing is dropped when you die (only money).
+- **Dropping money:** type an amount next to your money at the top of the satchel and press **Drop** (or Enter). It lands in front of you in a pouch anyone can pick up with `E` within 5 minutes.
 - **Field glasses ($100):** their key takes them out (the gun goes away). Hold the right mouse button to look through them, and scroll to zoom further in or out. Left click or `Tab` puts them away and draws the gun.
 - **Compass ($75):** its key shows or hides a compass strip at the top of the screen with N, E, S, W and the points between them (north is the -z direction of the map).
-- **Tent ($200):** its key (or a click in the satchel) makes you carry it: the gun and field glasses go away, and a see-through tent shows where it will stand, 3 m in front of you with the door towards you (red where it can't go: in or against a building, or within 4 m of someone else's tent). `E` pitches it there; the key again, `Tab` or a click puts it away. A pitched tent is used up. After dying (or Die and start over) you wake up at its door until it is torn down. Anyone can tear it down with `F`. One tent per player: pitching a new one takes your old one down (the `E` prompt warns you). When its owner leaves the game, the tent stays for 5 minutes.
+- **Tent ($200):** its key (or a click in the satchel) makes you carry it: the gun and field glasses go away, and a see-through tent shows where it will stand, 3 m in front of you with the door towards you (red where it can't go: in or against a building, or within 4 m of someone else's tent). `E` pitches it there; the key again, `Tab` or a click puts it away. A pitched tent is used up. After dying (or Die and start over) you wake up at its door until it is torn down. Anyone can tear it down with `F`. One tent per player: pitching a new one takes your old one down (the `E` prompt warns you). When its owner leaves the game, the tent stays for 5 minutes, then it's put away and stands in the same place again when they return.
 - **Chat:** `Enter`, heard by players within 15 m (at most one message every half second, 120 characters).
 - **Eagle:** a downed eagle is picked up with `E` (one player only) and sold to the merchant for $8.
 - **Giving money:** `E` next to another living player (within about 2.5 m) opens the "Give money" window: quick amounts $1, $5, $10, $50, "All", or your own amount, then **Give** (or Enter). Both players get a message. The window closes by itself when the other player walks away or dies.
-- **"MOST WANTED" leaderboard** on the left: most kills (players and NPCs), then most money. The data lives only in server memory: a server restart clears it.
+- **"MOST WANTED" leaderboard** on the left: most kills (players and NPCs), then most money. It lists the players in town right now.
 
 ## NPCs
 
 NPC bodies use the same hit rules as players (head, heart, thigh, arm…).
 
-- **7 townsfolk:** walk around town, have names from `assets/man-names.txt` / `assets/women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. Killing a townsperson plays the honor-loss sound; after 10–15 s a new one appears in town.
+- **7 townsfolk:** walk around town, have names from `assets/man-names.txt` / `assets/women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. Killing a townsperson, the merchant or the clergyperson plays the honor-loss sound, killing any bandit the honor-gain sound; after 10–15 s a new one appears in town.
 - **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles; sells hats, the poncho and black poncho, field glasses, the compass, tents and horses. After death (carries nothing) a new one arrives after 10–15 s.
 - **Clergyman / clergywoman:** stands at the pulpit inside the church, in a black hat and black poncho. Bleeding out? Press `E` next to them: they name a price ($75 for a leg, $200 for the heart), and `E` again pays and stops the bleeding. A shot thigh still limps for 30 s afterwards (no sprinting, jumping or crouching). If killed, a new one is back at the pulpit in 10–15 s.
 - **Bandits:** three, roaming outside town; a bounty ($10–100) and a name above the head, black hat. 9 in 10 are men. Now and then they raid someone in town (a player or a townsperson); a player outside town is attacked much more often. They aim quite well: up close they hit about 80% of the time, from afar less often (40% at least). For killing a bandit the bounty goes straight to your money, and $2–50 more is left by the body to take. A killed bandit never comes back: after 10–20 s a brand-new one appears (new name, character and bounty), and the server never reuses the names of killed bandits.
@@ -169,6 +172,8 @@ assets/models/      source models (licence forbids sharing them as files)
   poncho/             CGTrader poncho (as downloaded) and poncho_game.glb (made by tools/convert-models.py)
   town/               saloon, store, sheriff and church GLBs (made by tools/convert-models.py)
 assets/sounds/low.mp3  honor-loss sound (packed into assets.bin)
+assets/sounds/high.mp3 honor-gain sound (packed into assets.bin)
+data/players.json   saved players, written by the server (not in the repository: it holds their UUIDs)
 assets/sounds/eagle.mp3  the eagle's cry (packed into assets.bin)
 backups/            .rar backups
 node_modules/       installed by npm install
@@ -211,7 +216,7 @@ npm install
 node server.js
 ```
 
-The game then runs at http://localhost:8124 (set another port with the `PORT` variable). To test multiplayer, open several tabs or windows.
+The game then runs at http://localhost:8124 (set another port with the `PORT` variable). To test multiplayer, use different browsers or a private window: tabs of one browser share a UUID, so they are the same player. `SAVE_FILE` sets another place for the saved players.
 
 The game also runs with `python -m http.server 8123`, but then multiplayer covers only tabs of the same browser.
 
@@ -267,7 +272,7 @@ Backups of the server folder are in `~/backups/` on the VPS.
 
 - **Characters and animations:** Mixamo (Adobe). They may be used in games, but the model and animation files themselves may not be shared, which is why only the scrambled `assets.bin` is published and served.
 - **Revolver:** CC0 (public domain), by loafbrr, OpenGameArt.
-- **Honor-loss sound** (`assets/sounds/low.mp3`): third-party sound, not licensed by this project.
+- **Honor-loss and honor-gain sounds** (`assets/sounds/low.mp3`, `high.mp3`): third-party sounds, not licensed by this project.
 - **Eagle cry** (`assets/sounds/eagle.mp3`): supplied by the creator; see `sources.txt`.
 - **Buildings, church, poncho and horse:** free CGTrader models under the "Royalty Free License (no AI)" (authors and links in `sources.txt`); like the Mixamo files, they ship only inside `assets.bin`.
 - **The rest of the world** is built in code, and the other sounds are synthesized with Web Audio: signs, terrain, cacti, barrels, tumbleweeds, the eagle, the sky.

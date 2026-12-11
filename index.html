@@ -143,19 +143,24 @@
   }
   .srow button:hover { background: rgba(176,52,40,0.95); }
   .srow button:disabled { opacity: 0.35; cursor: default; background: rgba(80,60,50,0.6); }
+  /* dropping money: small, on the satchel's title line */
+  #drop-form { letter-spacing: 0; text-transform: none; }
   #give .gquick { display: flex; gap: 6px; margin-bottom: 10px; }
-  #give button {
+  #give button, #drop-btn {
     font: 15px Georgia, serif; padding: 5px 12px; cursor: pointer; color: #f3e6c8;
     background: rgba(142,42,32,0.75); border: 1px solid rgba(240,200,170,0.4); border-radius: 3px;
   }
-  #give button:hover { background: rgba(176,52,40,0.95); }
-  #give button:disabled { opacity: 0.35; cursor: default; background: rgba(80,60,50,0.6); }
-  #give .gform { display: flex; align-items: center; gap: 8px; }
-  #give .gdollar { font-size: 20px; color: #e9d29a; }
-  #give input {
+  #give button:hover, #drop-btn:hover { background: rgba(176,52,40,0.95); }
+  #give button:disabled, #drop-btn:disabled { opacity: 0.35; cursor: default; background: rgba(80,60,50,0.6); }
+  .gform { display: flex; align-items: center; gap: 8px; }
+  .gdollar { font-size: 20px; color: #e9d29a; }
+  .gform input {
     width: 120px; font: 18px Georgia, serif; padding: 4px 8px; color: #f3e6c8; outline: none;
     background: rgba(0,0,0,0.45); border: 1px solid rgba(214,190,150,0.4); border-radius: 3px;
   }
+  #drop-form input { width: 76px; font-size: 14px; padding: 3px 6px; }
+  #drop-form input::placeholder { color: #8d8069; }
+  #drop-form #drop-btn { font-size: 14px; padding: 3px 9px; }
   .shead { margin: 12px 0 2px; font-size: 12px; letter-spacing: 0.22em; color: #d9b36a; text-transform: uppercase; }
   #resume {
     position: fixed; left: 50%; top: 58%; transform: translateX(-50%); pointer-events: none; z-index: 1; display: none;
@@ -198,7 +203,10 @@
 <div id="resume">Click to look around</div>
 <div id="board"></div>
 <div id="satchel" class="panel">
-  <div class="ptitle">Satchel<span class="pmoney" id="sat-money"></span></div>
+  <div class="ptitle">Satchel<form class="gform" id="drop-form" autocomplete="off">
+    <span class="pmoney" id="sat-money"></span><input id="drop-amount" inputmode="numeric" maxlength="7" spellcheck="false" placeholder="$ to drop">
+    <button type="submit" id="drop-btn">Drop</button>
+  </form></div>
   <div class="barrow" id="sat-bar"></div>
   <div class="grid" id="sat-grid"></div>
   <div class="pinfo" id="sat-info">&nbsp;</div>
@@ -765,6 +773,7 @@ async function loadAssets() {
   const file = name => { const b = files.get(name); if (!b) throw new Error('missing ' + name); return b; };
   const animKeys = Object.keys(ANIM_FILES);
   assets.lowHonor = file('sounds/low.mp3');
+  assets.highHonor = file('sounds/high.mp3');
   assets.eagleCry = file('sounds/eagle.mp3');
   assets.poncho = (await gltf.parseAsync(file('models/poncho/poncho_game.glb'), '')).scene;
   assets.poncho.traverse(o => { if (o.isMesh) { o.castShadow = true; o.material.side = THREE.DoubleSide; } });
@@ -1468,20 +1477,26 @@ let tentHeld = false;                     // carrying the tent, ready to pitch i
 
 // Joining: pick a name (a western one is suggested) and ride in; the button only unlocks once every model has loaded
 const nameInput = document.getElementById('name'), joinBtn = document.getElementById('join');
-let chosenKind = 'joe';
+let chosenKind = 'joe', nameTouched = false;
+nameInput.addEventListener('input', () => { nameTouched = true; });
+function pickKind(kind) {
+  chosenKind = kind;
+  for (const b of document.querySelectorAll('#pick button')) b.classList.toggle('on', b.dataset.kind === kind);
+}
 // Cowboy or cowgirl: picked before riding in (or on the pause screen). A still-untouched suggested name
 // follows the choice, so a cowgirl gets a cowgirl name.
 for (const btn of document.querySelectorAll('#pick button')) btn.addEventListener('click', () => {
   const kind = btn.dataset.kind;
   if (nameInput.value === net.suggest(chosenKind)) nameInput.value = net.suggest(kind);
-  chosenKind = kind;
-  for (const b of document.querySelectorAll('#pick button')) b.classList.toggle('on', b === btn);
+  nameTouched = true;
+  pickKind(kind);
 });
 document.getElementById('join-form').addEventListener('submit', e => {
   e.preventDefault();
   if (!rig.ready) return;
   swapLocalAvatar(chosenKind);
   nameInput.value = net.setName(nameInput.value);
+  loadingEl.textContent = '';
   sfx.init();
   if (!joined) {                        // fresh spot, clear of whoever is already in town
     respawn(); joined = true; joinBtn.textContent = 'Ride back in';
@@ -1685,6 +1700,20 @@ const NAMES = ['Tex', 'Slim', 'Dusty', 'Hank', 'Wyatt', 'Doc', 'Butch', 'Jesse',
 const NAMES_F = ['Annie', 'Belle', 'Calamity', 'Pearl', 'Dolly', 'Ruby', 'Daisy', 'Hattie', 'Etta', 'Lottie', 'Josie', 'Clementine'];
 // What the town server tells this player: their money, kills and satchel, money lying about, the leaderboard
 const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [], horses: [] };
+// This browser's secret UUID: the server keeps the player's name, character, money and belongings under it.
+// Only the server ever sees it; other players get the id of the current visit.
+const playerUuid = (() => {
+  const valid = v => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(v || '');
+  let v = null;
+  try { v = localStorage.getItem('online-western-uuid'); } catch (e) { /* storage blocked: good for this visit only */ }
+  if (valid(v)) return v;
+  const b = crypto.getRandomValues(new Uint8Array(16));        // (crypto.randomUUID only exists on https pages)
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const h = [...b].map(x => x.toString(16).padStart(2, '0')).join('');
+  v = `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  try { localStorage.setItem('online-western-uuid', v); } catch (e) { /* as above */ }
+  return v;
+})();
 const net = (() => {
   const id = Math.random().toString(36).slice(2, 10);
   const nameOf = (pid, kind = 'joe') => {
@@ -1696,7 +1725,7 @@ const net = (() => {
   function setName(v) { myName = cleanName(v) || nameOf(id, rig.kind); return myName; }
   const remotes = new Map();
   const hitMeshes = [];
-  let started = false;
+  let started = false, replaced = false;      // replaced: the same player rode in from another tab
   // Transport: the game server's WebSocket (players anywhere), or, when the page is served without
   // the game server, a BroadcastChannel (tabs of this browser only)
   let ws = null, ch = null, mode = null;
@@ -1722,7 +1751,10 @@ const net = (() => {
     });
   }
   function start() {
-    if (started) return;
+    if (started) {
+      if (replaced) { replaced = false; connectWs(false); }        // ride in here after all
+      return;
+    }
     started = true;
     setInterval(sendState, 50);
     addEventListener('pagehide', () => send({ t: 'bye' }));
@@ -1731,12 +1763,13 @@ const net = (() => {
   function connectWs(first) {
     let opened = false;
     ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
-    ws.onopen = () => { opened = true; mode = 'ws'; send({ t: 'hello' }); };
+    ws.onopen = () => { opened = true; mode = 'ws'; send({ t: 'hello', uid: playerUuid }); };
     ws.onmessage = e => { try { receive(JSON.parse(e.data)); } catch (err) { /* ignore bad packets */ } };
     ws.onclose = () => {
       if (first && !opened) { startBroadcastChannel(); return; }   // no game server here
       mode = null;
       for (const r of [...remotes.values()]) removeRemote(r, true);
+      if (replaced) return;
       toast('Lost connection to the server, reconnecting…');
       setTimeout(() => connectWs(false), 2000);
     };
@@ -1913,7 +1946,7 @@ const net = (() => {
   const playerList = () => [...remotes.values()].filter(r => !r.npc);
   const whoIs = pid => (remotes.get(pid) || {}).name;
   return {
-    start, send, update, hitMeshes, id, setName, others, syncNpcs, npcList, playerList, whoIs,
+    start, send, update, hitMeshes, setReplaced: () => { replaced = true; }, id, setName, others, syncNpcs, npcList, playerList, whoIs,
     online: () => mode === 'ws', suggest: kind => nameOf(id, kind), get name() { return myName; },
     count: () => [...remotes.values()].filter(r => !r.npc).length,
   };
@@ -2204,8 +2237,16 @@ function townMessage(m) {
       break;
     case 'board': townState.board = m.rows; renderBoard(); break;
     case 'note': toast(m.text); break;
+    case 'replaced':                   // the same browser opened the game again: that tab plays on
+      net.setReplaced();
+      closePanel(false);
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (!combat.dead) pauseGame();
+      loadingEl.textContent = 'You rode in from another tab. Ride back in to play here instead.';
+      break;
     case 'kill':
-      if (m.role === 'civ') sfx.sample('low', assets.lowHonor);       // that was an innocent
+      if (m.role === 'bandit' || m.role === 'extreme') sfx.sample('high', assets.highHonor);
+      else sfx.sample('low', assets.lowHonor);       // that was an innocent (townsfolk, merchant, clergy)
       toast(m.role === 'bandit' || m.role === 'extreme' ? `Bounty collected: $${m.bounty} for ${m.name}` : `You killed ${m.name}`);
       break;
     case 'npcDied':
@@ -2220,6 +2261,14 @@ function townMessage(m) {
       break;
   }
 }
+
+// TESTING ONLY (remove later): add_money(500) in the browser console; only a local server hands it over
+window.add_money = n => {
+  if (!joined || !net.online()) return 'Ride into town first';
+  if (!Number.isSafeInteger(n)) return 'add_money(n): n must be a whole number';
+  net.send({ t: 'addMoney', amount: n });
+  return `Asked for $${n}`;
+};
 
 function renderBoard() {
   const el = document.getElementById('board');
@@ -2338,6 +2387,7 @@ function renderPanels() {
   const me = townState.me;
   if (uiOpen === 'satchel') {
     document.getElementById('sat-money').textContent = '$' + me.money;
+    document.getElementById('drop-btn').disabled = !(me.money > 0);
     // the top row is the 1-9 bar; the grid below holds everything else
     let bar = '';
     for (let i = 0; i < 9; i++) bar += slotHtml(me.bar[i], i);
@@ -2848,6 +2898,19 @@ document.getElementById('give-quick').addEventListener('click', e => {
 });
 document.getElementById('give-form').addEventListener('submit', e => { e.preventDefault(); giveMoney(Number(document.getElementById('give-amount').value)); });
 const giveInput = document.getElementById('give-amount');
+// the satchel's "Drop money": a pouch in front of you that anyone can pick up
+const dropInput = document.getElementById('drop-amount');
+document.getElementById('drop-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const amount = Math.floor(Number(dropInput.value));
+  if (!(amount >= 1)) return;
+  if (amount > townState.me.money) { toast('Not enough money'); return; }
+  townSend({ t: 'dropMoney', amount, ry: Math.round(yaw * 1000) / 1000 });
+  dropInput.value = ''; dropInput.blur();       // the number keys go back to the bar
+});
+dropInput.addEventListener('input', () => { dropInput.value = dropInput.value.replace(/[^0-9]/g, ''); });
+dropInput.addEventListener('keydown', e => { if (!['Escape', 'KeyQ'].includes(e.code)) e.stopPropagation(); });
+dropInput.addEventListener('keyup', e => e.stopPropagation());
 giveInput.addEventListener('input', () => { giveInput.value = giveInput.value.replace(/[^0-9]/g, ''); });
 // typing an amount mustn't trigger the game's keys; Esc, Q and E still leave
 giveInput.addEventListener('keydown', e => { if (!['Escape', 'KeyQ', 'KeyE'].includes(e.code)) e.stopPropagation(); });
@@ -3223,6 +3286,12 @@ Promise.all(['assets/man-names.txt', 'assets/women-names.txt'].map(f => fetch(f)
     if (parse(women).length) NAMES_F.splice(0, NAMES_F.length, ...parse(women));
     if (!joined && nameInput.value === before) nameInput.value = net.suggest(chosenKind);
   });
+// been here before? the server remembers the name and character
+fetch('profile', { headers: { 'X-Player-UUID': playerUuid }, cache: 'no-store' }).then(r => (r.ok ? r.json() : {})).then(f => {
+  if (joined || nameTouched || !f.name) return;
+  if (CHARACTERS[f.kind]) pickKind(f.kind);
+  nameInput.value = net.setName(f.name);
+}).catch(() => {});                 // no game server: a suggested name will do
 loadAssets().catch(err => { console.error(err); loadingEl.textContent = 'Could not load the cowboy model: ' + err.message; joinBtn.textContent = 'Unavailable'; });
 
 // ---------- Loop ----------

@@ -1,25 +1,31 @@
-więcej kolorów czapek
-dodanie dymu do grupy ekstremalnych bandytów
-za $200 namiot
-za $100 lornetka
-możliwość wyrzucania przedmiotów
-kompas za $75
-chat pod enterem
- this horse model
-    https://www.cgtrader.com/items/5401075/download-page
-------
-za $1000 koń
-więcej jakichś questów
-dodanie koni
-za $6000 dom
-medyk który może zatrzymać wykrwiawianie po trafieniu w udo
-zakładanie gangów (gang ma wspólny spawnpoint)
+THIS FILE IS NOT FOR LLM CODING ASSITANTS
+
 ----
-can we do something to make the loading time faster and game smoother
+więcej jakichś questów
+za $6000 dom
+zakładanie gangów (gang ma wspólny spawnpoint)
+
+can we do something to make the loading time quicker and game smoother
  without reducing game quality, especially the multiplayer aspect?
+----
+
+- bandages that slow down bleeding out
+- NPCs saying some random shit
+- low honour sound when killing clergyperson and merchant
+- high honour sound when killing bandits
+- money sound when trading
 
 
- --
+
+quests:
+- skinwalker quest
+- quest to kill a guy who is a very skilled gunslinger
+
+----
+
+maybe emotes:
+- waving hand
+- change colour of the man suit to be more beige
 
 
 

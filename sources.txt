@@ -35,7 +35,7 @@ Sounds
                             original download link unknown. Copyrighted, not licensed by this project.
   - assets/sounds/eagle.mp3 the eagle's cry (played while it circles, and cut short when it is shot); supplied by the
                             creator, original download link not recorded yet.
-  - assets/sounds/high.mp3  honor-gain sound, same origin; not used by the game.
+  - assets/sounds/high.mp3  honor-gain sound (killing a bandit), same origin as low.mp3. Copyrighted, not licensed by this project.
   - Every other sound is synthesized in the browser with the Web Audio API (index.html, "Sound").
 
 Code libraries
