@@ -1270,7 +1270,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     for (const n of npcs.values()) if (n.prey && n.prey.type === 'player' && n.prey.id === id) n.prey = null;
     boardJson = '';
   }
-  // TESTING ONLY (remove later): add_money(n) in the browser console; server.js lets it through on a local server only
+  // TESTING ONLY (remove later): add_money(n) in the browser console; any player can use it
   function addMoney(id, n) {
     const p = players.get(id);
     if (!p || !Number.isSafeInteger(n)) return;

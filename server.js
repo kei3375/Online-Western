@@ -67,11 +67,7 @@ function leave(ws) {
   const out = JSON.stringify({ t: 'bye', id: ws.playerId });
   for (const c of wss.clients) if (c !== ws && c.readyState === 1) c.send(out);
 }
-// TESTING ONLY (remove later): is the game being played on the computer the server runs on?
-const isLocal = req => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress) &&
-  ['localhost', '127.0.0.1'].includes(String(req.headers.host).split(':')[0]) && !req.headers['x-forwarded-for'];
-wss.on('connection', (ws, req) => {
-  ws.local = isLocal(req);
+wss.on('connection', ws => {
   ws.playerId = null;
   ws.alive = true;
   ws.budget = 80;                                   // simple flood guard: ~80 messages per second
@@ -100,11 +96,7 @@ wss.on('connection', (ws, req) => {
       if (uid) town.onJoin(m.id, uid);
     }
     if (m.id !== ws.playerId) return;               // one player per connection, no speaking for others
-    if (m.t === 'addMoney') {                       // TESTING ONLY (remove later)
-      if (ws.local) town.addMoney(m.id, m.amount);
-      else ws.send(JSON.stringify({ t: 'note', text: 'add_money only works on a local server' }));
-      return;
-    }
+    if (m.t === 'addMoney') { town.addMoney(m.id, m.amount); return; }       // TESTING ONLY (remove later): any player can use it
     if (town.onMessage(m.id, m)) return;            // a request for the town, not news for the other players
     const out = JSON.stringify(m);
     for (const c of wss.clients) if (c !== ws && c.readyState === 1) c.send(out);

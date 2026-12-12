@@ -2280,7 +2280,7 @@ function townMessage(m) {
   }
 }
 
-// TESTING ONLY (remove later): add_money(500) in the browser console; only a local server hands it over
+// TESTING ONLY (remove later): add_money(500) in the browser console
 window.add_money = n => {
   if (!joined || !net.online()) return 'Ride into town first';
   if (!Number.isSafeInteger(n)) return 'add_money(n): n must be a whole number';
