@@ -1,0 +1,13 @@
+- add option to buy a house for $6000:
+    - https://www.cgtrader.com/items/7915531/download-page; already moved to models as western_house
+    - you buy it as an item
+    - when you use the item you have confirm by pressing E where to put it (exactly the same way as tent)
+    - when player has both house and tent, the tent will always have priority over house when it comes to being respawn point, so to respawn at house the tent needs to be torn down, when the player has no tent, then house is default spawnpoint for them
+    - only one house is permitted (when new house is placed the old one disappears)
+    - there should be option to destroy the house from opening house options inside of it by pressing 'E'
+    - one house is owned by one person, in the house options player can allow other players to walk inside; player can allow other players who are allowed in to set this house as their spawnpoint
+    - for now make the interior simple before adding actual 3d model (bcs afaik the model doesn't have interior):
+        - inside there will be:
+            - door out
+            - big bed
+            - desk (which can be interacted with to have house options)

@@ -142,6 +142,7 @@
     background: rgba(142,42,32,0.75); border: 1px solid rgba(240,200,170,0.4); border-radius: 3px;
   }
   .srow button:hover { background: rgba(176,52,40,0.95); }
+  .hrow { grid-template-columns: 1fr auto; min-width: 400px; }
   .srow button:disabled { opacity: 0.35; cursor: default; background: rgba(80,60,50,0.6); }
   /* dropping money: small, on the satchel's title line */
   #drop-form { letter-spacing: 0; text-transform: none; }
@@ -226,6 +227,12 @@
     <span class="gdollar">$</span><input id="give-amount" inputmode="numeric" maxlength="7" spellcheck="false">
     <button type="submit" id="give-btn">Give</button>
   </form>
+  <div class="phint"><kbd>Q</kbd> or <kbd>E</kbd> leave</div>
+</div>
+<div id="house" class="panel">
+  <div class="ptitle" id="house-title">Your house</div>
+  <div class="psub" id="house-home"></div>
+  <div id="house-body"></div>
   <div class="phint"><kbd>Q</kbd> or <kbd>E</kbd> leave</div>
 </div>
 <div id="death"><div class="word">death</div><button id="rejoin">Rejoin</button></div>
@@ -504,6 +511,9 @@ async function loadTown(gltf, file) {
   }
   buildHorseTemplate((await gltf.parseAsync(file('models/horse_model/horse_game.glb'), '')).scene);
   syncHorses();
+  const hm = (await gltf.parseAsync(file('models/western_house/house_game.glb'), '')).scene;
+  buildHouseTemplate(hm);
+  syncHouses();
 }
 
 // A few barrels by the saloon
@@ -1473,7 +1483,7 @@ let yaw = 0, pitch = 0, locked = false, thirdPerson = false;
 let crouching = false, crouchT = 0;
 let hipAim = 0, equipped = false, equipT = 0, aiming = false, aimT = 0, ammo = 6, reloading = 0, shotCooldown = 0, recoil = 0, reloadT = 0;
 let glassesUp = false, zooming = false, glassFov = 15, compassOn = false;   // field glasses in hand / looking through them
-let tentHeld = false;                     // carrying the tent, ready to pitch it with E
+let tentHeld = false;                     // 'tent' or 'house': choosing where it goes, E puts it there
 
 // Joining: pick a name (a western one is suggested) and ride in; the button only unlocks once every model has loaded
 const nameInput = document.getElementById('name'), joinBtn = document.getElementById('join');
@@ -1499,7 +1509,7 @@ document.getElementById('join-form').addEventListener('submit', e => {
   loadingEl.textContent = '';
   sfx.init();
   if (!joined) {                        // fresh spot, clear of whoever is already in town
-    respawn(); joined = true; joinBtn.textContent = 'Ride back in';
+    respawn(); joined = true; arriving = true; joinBtn.textContent = 'Ride back in';
     setTimeout(() => { if (net.online()) document.getElementById('board').style.display = 'block'; }, 1500);
   }
   net.start();
@@ -1599,7 +1609,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (uiOpen) {
-    if (e.code === 'KeyQ' || e.code === 'Escape' || (e.code === 'KeyE' && (uiOpen === 'shop' || uiOpen === 'give'))) { e.preventDefault(); closePanel(); }
+    if (e.code === 'KeyQ' || e.code === 'Escape' || (e.code === 'KeyE' && (uiOpen === 'shop' || uiOpen === 'give' || uiOpen === 'house'))) { e.preventDefault(); closePanel(); }
     return;
   }
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
@@ -1648,7 +1658,7 @@ function shoot() {
   showFlash(tmpV);
 
   raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-  const targets = [...shootTargets, ...net.hitMeshes, ...horseHitList()];
+  const targets = [...shootTargets, ...houseHitList(), ...net.hitMeshes, ...horseHitList()];
   if (eagleState.mode === 'alive') targets.push(eagleHitbox);
   const hit = raycaster.intersectObjects(targets, false)
     .find(h => !(h.object.userData.remote && h.object.userData.remote.net && h.object.userData.remote.net.dead));
@@ -1699,7 +1709,7 @@ function showFlash(at) {
 const NAMES = ['Tex', 'Slim', 'Dusty', 'Hank', 'Wyatt', 'Doc', 'Butch', 'Jesse', 'Cody', 'Rusty', 'Zeke', 'Boone'];
 const NAMES_F = ['Annie', 'Belle', 'Calamity', 'Pearl', 'Dolly', 'Ruby', 'Daisy', 'Hattie', 'Etta', 'Lottie', 'Josie', 'Clementine'];
 // What the town server tells this player: their money, kills and satchel, money lying about, the leaderboard
-const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [], horses: [] };
+const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [], horses: [], houses: [] };
 // This browser's secret UUID: the server keeps the player's name, character, money and belongings under it.
 // Only the server ever sees it; other players get the id of the current visit.
 const playerUuid = (() => {
@@ -2117,7 +2127,7 @@ document.getElementById('rejoin').addEventListener('click', rejoin);
 // what the merchant sells (the server keeps the same list)
 const SHOP_PRICES = {
   hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000, house: 6000,
 }, EAGLE_PRICE = 8;
 const HAT_INFO = 'Click (or press its 1-9 key) to wear it; again to take it off.';
 const ITEMS = {
@@ -2132,8 +2142,9 @@ const ITEMS = {
   poncho: { name: 'Poncho', info: 'Click (or press its 1-9 key) to put it on; again to take it off. Goes with any hat.' },
   poncho_black: { name: 'Black poncho', info: 'The same poncho, dyed black. One poncho at a time; goes with any hat.' },
   tent: { name: 'Tent', info: 'Press its 1-9 key (or click) to carry it, then E to pitch it in front of you. You wake up there after dying until someone tears it down (F). One tent each: a new one takes the old one down.' },
+  house: { name: 'House', info: 'Press its 1-9 key (or click) to choose a spot, then E to build it in front of you, on open and fairly level ground. E at the door goes in; the desk inside has the house options. You wake up there when you have no tent. One house each.' },
 };
-const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'poncho' || k === 'poncho_black');
+const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'house' || k === 'poncho' || k === 'poncho_black');
 const iconCache = {};
 function itemIcon(key) {               // drawn once, as a little picture for the satchel and shop
   if (iconCache[key]) return iconCache[key];
@@ -2160,6 +2171,11 @@ function itemIcon(key) {               // drawn once, as a little picture for th
     g.fillStyle = '#d8c7a0'; g.beginPath(); g.moveTo(4, 54); g.lineTo(32, 12); g.lineTo(60, 54); g.closePath(); g.fill();
     g.fillStyle = '#4a3a26'; g.beginPath(); g.moveTo(24, 54); g.lineTo(32, 26); g.lineTo(40, 54); g.closePath(); g.fill();
     g.strokeStyle = '#5a4630'; g.lineWidth = 2; g.beginPath(); g.moveTo(32, 12); g.lineTo(32, 6); g.stroke();
+  } else if (key === 'house') {
+    g.fillStyle = '#9a744a'; g.fillRect(10, 26, 44, 32);
+    g.strokeStyle = '#5f4224'; g.lineWidth = 1.5; for (let x = 16; x < 54; x += 6) { g.beginPath(); g.moveTo(x, 26); g.lineTo(x, 58); g.stroke(); }
+    g.fillStyle = '#6b2f26'; g.beginPath(); g.moveTo(4, 28); g.lineTo(14, 8); g.lineTo(50, 8); g.lineTo(60, 28); g.closePath(); g.fill();
+    g.fillStyle = '#2a1609'; g.fillRect(27, 42, 10, 16); g.fillRect(15, 33, 8, 9); g.fillRect(41, 33, 8, 9);
   } else if (key === 'horse') {
     g.fillStyle = '#7a4a26';
     g.beginPath(); g.ellipse(30, 30, 18, 9, 0, 0, Math.PI * 2); g.fill();                 // body
@@ -2219,6 +2235,8 @@ function townMessage(m) {
     case 'loots': townState.loots = m.l; syncBags(); break;
     case 'tents': townState.tents = m.l; syncTents(); break;
     case 'horses': townState.horses = m.l; syncHorses(); break;
+    case 'houses': townState.houses = m.l; syncHouses(); break;
+    case 'houseOut': if (inHouse === m.hid) leaveHouse(false); break;
     case 'healed':                     // the bleeding stops; a shot thigh limps for another 30 s
       combat.bleedOuts = [];
       if (combat.thighShot) { combat.thighShot = false; combat.noLegsUntil = Math.max(combat.noLegsUntil, nowS() + 30); }
@@ -2232,7 +2250,7 @@ function townMessage(m) {
       setPoncho(rig, m.poncho);
       if (glassesUp && !(m.inv.glasses > 0)) setGlasses(false);    // sold or dropped
       if (compassOn && !(m.inv.compass > 0)) compassOn = false;
-      if (tentHeld && !(m.inv.tent > 0)) tentHeld = false;
+      if (tentHeld && !(m.inv[tentHeld] > 0)) tentHeld = false;
       renderPanels();
       break;
     case 'board': townState.board = m.rows; renderBoard(); break;
@@ -2284,6 +2302,14 @@ const townSend = m => net.send(Object.assign(m, { p: [pos.x, pos.y, pos.z].map(v
 const promptEl = document.getElementById('prompt');
 function findAction() {
   if (!joined || combat.dead || !net.online() || uiOpen) return null;
+  if (tentHeld === 'house') {
+    const sp = houseSpot();
+    if (sp.problem) return { label: sp.problem, go: () => {} };
+    return {
+      label: townState.houses.some(h => h.mine) ? 'Build your house here (your old one disappears)' : 'Build your house here',
+      go: () => { townSend({ t: 'use', item: 'house', at: [sp.x, sp.z].map(v => Math.round(v * 1000) / 1000), ry: Math.round(sp.ry * 1000) / 1000 }); holdTent(false); },
+    };
+  }
   if (tentHeld) {
     const sp = tentSpot();
     if (!sp.ok) return { label: "Can't pitch the tent here", go: () => {} };
@@ -2294,6 +2320,8 @@ function findAction() {
     };
   }
   if (riding) return { label: 'Get off your horse', go: () => getOff() };
+  const home = houseAction();
+  if (home) return home;
   let best = null, bestD = Infinity;
   const consider = (d, a) => { if (d < bestD) { bestD = d; best = a; } };
   const dist = p => Math.hypot(p[0] - pos.x, p[2] - pos.z);
@@ -2354,6 +2382,7 @@ function updateTownUi() {
     promptEl.innerHTML = text;
     promptEl.style.display = text ? 'block' : 'none';
   }
+  if (uiOpen === 'house' && !atDesk()) closePanel();
   if (uiOpen === 'give' && (!giveTo || !giveTo.net || giveTo.net.dead || !net.playerList().includes(giveTo) ||
       Math.hypot(giveTo.net.p[0] - pos.x, giveTo.net.p[2] - pos.z) > 4)) closePanel();
   if (uiOpen === 'shop' && (!shopMerchant || !shopMerchant.net || shopMerchant.net.dead || !net.npcList().includes(shopMerchant) ||
@@ -2404,6 +2433,7 @@ function renderPanels() {
       `<button type="button" data-v="${me.money}" ${me.money > 0 ? '' : 'disabled'}>All ($${me.money})</button>`;
     document.getElementById('give-btn').disabled = !(me.money > 0);
   }
+  if (uiOpen === 'house') renderHouse();
   if (uiOpen === 'shop') {
     document.getElementById('shop-money').textContent = '$' + me.money;
     document.getElementById('shop-who').textContent = shopMerchant ? `${shopMerchant.name}, the merchant` : '';
@@ -2421,7 +2451,7 @@ function renderPanels() {
 }
 // one satchel slot; bar >= 0 for the 1-9 row
 const wearing = k => townState.me.hat === k || (!!k && townState.me.poncho === k);
-const itemOn = k => wearing(k) || (k === 'glasses' && glassesUp) || (k === 'compass' && compassOn) || (k === 'tent' && tentHeld);
+const itemOn = k => wearing(k) || (k === 'glasses' && glassesUp) || (k === 'compass' && compassOn) || (!!k && k === tentHeld);
 function slotHtml(k, bar) {
   const key = bar >= 0 ? `<span class="key">${bar + 1}</span>` : '';
   const at = bar >= 0 ? ` data-bar="${bar}"` : '';
@@ -2436,7 +2466,10 @@ function useItem(k) {
   else if (k === 'poncho' || k === 'poncho_black') net.send({ t: 'wear', item: k, on: townState.me.poncho !== k });
   else if (k === 'glasses') { setGlasses(!glassesUp); if (uiOpen === 'satchel') closePanel(); }
   else if (k === 'compass') compassOn = !compassOn;
-  else if (k === 'tent') { if (riding) return; holdTent(!tentHeld); if (uiOpen === 'satchel') closePanel(); }
+  else if (k === 'tent' || k === 'house') {
+    if (riding) return;
+    if (inHouse) { toast('Not in here: go outside first'); return; }
+    holdTent(tentHeld === k ? false : k); if (uiOpen === 'satchel') closePanel(); }
   renderPanels();
 }
 function holdTent(on) {                   // carry the tent (the gun and glasses go away); E pitches it
@@ -2558,7 +2591,7 @@ function makeTent() {
 // where a carried tent would go: 3 m ahead, door facing you; not in a building or next to someone else's tent
 function tentSpot() {
   const x = pos.x - Math.sin(yaw) * 3, z = pos.z - Math.cos(yaw) * 3, m = 1.6;
-  const ok = !obstacles.some(o => x + m > o.minX && x - m < o.maxX && z + m > o.minZ && z - m < o.maxZ) &&
+  const ok = !onHousePlot(x, z, 1.6) && !obstacles.some(o => x + m > o.minX && x - m < o.maxX && z + m > o.minZ && z - m < o.maxZ) &&
     !townState.tents.some(t => t.owner !== net.id && Math.hypot(t.p[0] - x, t.p[2] - z) < 4);
   return { x, z, ry: yaw, ok };
 }
@@ -2568,7 +2601,7 @@ tentGhost.traverse(o => { if (o.isMesh) { o.material = tentGhostMat; o.castShado
 tentGhost.visible = false;
 scene.add(tentGhost);
 function updateTentGhost() {
-  tentGhost.visible = tentHeld && joined && !combat.dead;
+  tentGhost.visible = tentHeld === 'tent' && joined && !combat.dead;
   if (!tentGhost.visible) return;
   const sp = tentSpot();
   tentGhost.position.set(sp.x, groundHeightAt(sp.x, sp.z), sp.z);
@@ -2584,6 +2617,251 @@ function syncTents() {
     m.position.fromArray(t.p); m.rotation.y = t.ry;
   }
   for (const [tid, m] of tentMeshes) if (!want.has(tid)) { scene.remove(m); tentMeshes.delete(tid); }
+}
+
+// ---------- Player houses ----------
+// A house stands at any angle. In its own frame the front door faces +z (towards whoever put it up); the numbers match the server's.
+// The model is only a shell, so the room inside is built here and shown to whoever is in it.
+const HOUSE = {
+  plot: [-4.6, 4.6, -5.5, 5.5], walls: [-4.1, 4.1, -5.45, 2.6], room: [-3.2, 3.2, -4.8, 1.6],
+  floor: 0.14, ceiling: 2.8, slope: 1.6, ahead: 8.2,
+  // what you bump into or stand on outside: x0, x1, z0, z1, height
+  solids: [[-4.1, 4.1, -5.45, 2.6, 8.7], [-4.5, 4.5, -5.4, 5.4, 0.08], [-4.5, -3.8, 2.6, 5.4, 0.8], [3.8, 4.5, 2.6, 5.4, 0.8],
+    [-3.3, -1, 4.85, 5.1, 0.95], [0.75, 3.3, 4.7, 5.1, 0.95], [-3.7, -3.2, 4.6, 5.1, 4], [3.2, 3.7, 4.6, 5.1, 4]],
+  furniture: [[-3.2, -1.1, -4.8, -2.2], [2.35, 3.2, -2.9, -1.1]],      // the bed and the desk
+  desk: [2.35, -2],
+};
+const toHouse = (h, x, z) => { const c = Math.cos(h.ry), s = Math.sin(h.ry), dx = x - h.p[0], dz = z - h.p[2]; return [dx * c - dz * s, dx * s + dz * c]; };
+const fromHouse = (h, lx, lz) => { const c = Math.cos(h.ry), s = Math.sin(h.ry); return [h.p[0] + lx * c + lz * s, h.p[2] - lx * s + lz * c]; };
+const overHouseBox = (b, lx, lz) => lx + PLAYER_R > b[0] && lx - PLAYER_R < b[1] && lz + PLAYER_R > b[2] && lz - PLAYER_R < b[3];
+const currentHouse = () => (inHouse ? townState.houses.find(h => h.id === inHouse) : undefined);
+const onHousePlot = (x, z, pad) => townState.houses.some(h => {
+  const [lx, lz] = toHouse(h, x, z), b = HOUSE.plot;
+  return lx > b[0] - pad && lx < b[1] + pad && lz > b[2] - pad && lz < b[3] + pad;
+});
+let arriving = false;                        // just rode in: the first list of houses says whether you have a home to start in
+
+const houseMeshes = new Map();               // id -> { group, room, hits }
+let houseTpl = null;
+const houseWood = woodMat(0xe2cfb0, 3, 1), houseFloor = woodMat(0xb9966c, 3, 3), houseDarkWood = woodMat(0x94704c, 1, 1);
+const houseBase = new THREE.MeshStandardMaterial({ color: 0x6f6254, roughness: 1 });
+function buildHouseTemplate(src) {
+  src.traverse(o => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    for (const mat of [].concat(o.material)) { mat.metalness = 0; mat.roughness = Math.max(mat.roughness, 0.85); }
+  });
+  houseTpl = src;
+  houseGhost.add(src.clone());
+  houseGhost.traverse(o => { if (o.isMesh) { o.material = houseGhostMat; o.castShadow = o.receiveShadow = false; } });
+}
+function makeRoom() {
+  const g = new THREE.Group(), [x0, x1, z0, z1] = HOUSE.room, H = HOUSE.ceiling, W = x1 - x0, L = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const box = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  const plain = (color, roughness = 0.9) => new THREE.MeshStandardMaterial({ color, roughness });
+  g.position.y = HOUSE.floor;
+  box(W + 0.2, 0.06, L + 0.2, cx, -0.03, cz, houseFloor);
+  box(W + 0.2, 0.06, L + 0.2, cx, H + 0.03, cz, houseDarkWood);
+  box(0.08, H, L, x0 - 0.04, H / 2, cz, houseWood); box(0.08, H, L, x1 + 0.04, H / 2, cz, houseWood);
+  box(W, H, 0.08, cx, H / 2, z0 - 0.04, houseWood); box(W, H, 0.08, cx, H / 2, z1 + 0.04, houseWood);
+  for (const z of [z0 + 1.2, z0 + 3.2, z0 + 5.2]) box(W, 0.16, 0.16, cx, H - 0.08, z, houseDarkWood);          // beams
+  // the door out
+  box(1.1, 2.05, 0.06, 0, 1.025, z1 - 0.02, houseDarkWood);
+  for (const x of [-0.6, 0.6]) box(0.12, 2.15, 0.1, x, 1.075, z1 - 0.04, houseFloor);
+  box(1.32, 0.12, 0.1, 0, 2.15, z1 - 0.04, houseFloor);
+  for (const y of [0.45, 1.6]) box(0.9, 0.12, 0.03, 0, y, z1 - 0.065, houseFloor);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 10), plain(0xc9a25a, 0.4)); knob.position.set(0.42, 1.0, z1 - 0.09); g.add(knob);
+  // the big bed, its head against the back wall
+  const bx = -2.15;
+  box(2.0, 0.28, 2.45, bx, 0.24, -3.52, houseDarkWood);
+  box(1.9, 0.2, 2.35, bx, 0.46, -3.52, plain(0xe6dcc4));
+  box(1.96, 0.12, 1.6, bx, 0.53, -3.13, plain(0x8a2f26));
+  box(1.98, 0.14, 0.24, bx, 0.535, -3.83, plain(0xe6dcc4));
+  for (const x of [bx - 0.48, bx + 0.48]) box(0.75, 0.16, 0.42, x, 0.62, -4.4, plain(0xf2ecdc));
+  box(2.1, 1.25, 0.1, bx, 0.625, -4.74, houseDarkWood); box(2.1, 0.7, 0.1, bx, 0.35, -2.28, houseDarkWood);
+  for (const x of [bx - 1.02, bx + 1.02]) { box(0.1, 1.4, 0.12, x, 0.7, -4.73, houseFloor); box(0.1, 0.85, 0.12, x, 0.425, -2.28, houseFloor); }
+  // the desk, with the papers and a lamp, and its chair
+  box(0.78, 0.06, 1.7, 2.79, 0.78, -2, houseDarkWood);
+  for (const z of [-2.65, -1.35]) box(0.7, 0.75, 0.36, 2.8, 0.375, z, houseFloor);
+  for (const [z, y] of [[-2.65, 0.55], [-2.65, 0.25], [-1.35, 0.55], [-1.35, 0.25]]) box(0.03, 0.24, 0.3, 2.44, y, z, houseDarkWood);
+  const paper = box(0.3, 0.01, 0.22, 2.66, 0.816, -1.95, plain(0xf0e4c4)); paper.rotation.y = 0.15;
+  box(0.22, 0.05, 0.3, 2.95, 0.835, -1.5, plain(0x4a2a1c));
+  box(0.42, 0.05, 0.42, 2.2, 0.46, -2, houseFloor); box(0.05, 0.5, 0.42, 2.0, 0.72, -2, houseFloor);
+  for (const [x, z] of [[2.03, -2.17], [2.03, -1.83], [2.37, -2.17], [2.37, -1.83]]) box(0.045, 0.46, 0.045, x, 0.23, z, houseFloor);
+  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.12, 14), plain(0xb38b42, 0.5)); lampBase.position.set(2.92, 0.87, -2.6);
+  const lampGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.2, 14), new THREE.MeshBasicMaterial({ color: 0xffd890 })); lampGlass.position.set(2.92, 1.03, -2.6);
+  const rug = new THREE.Mesh(new THREE.CircleGeometry(1.15, 40), plain(0x7a3b2a, 1)); rug.rotation.x = -Math.PI / 2; rug.position.set(0.3, 0.004, -0.9); rug.receiveShadow = true;
+  const rug2 = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.88, 40), plain(0xd9c08a, 1)); rug2.rotation.x = -Math.PI / 2; rug2.position.set(0.3, 0.008, -0.9); rug2.receiveShadow = true;
+  g.add(lampBase, lampGlass, rug, rug2);
+  return g;
+}
+function makeHouse() {
+  const group = new THREE.Group(), room = makeRoom();
+  group.userData.house = true;
+  const [x0, x1, z0, z1] = HOUSE.plot;       // the foundation hides the gap where the ground falls away
+  const base = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0 - 0.3, 2.2, z1 - z0 - 0.3), houseBase);
+  base.position.set(0, -1.1 + 0.01, 0); base.receiveShadow = true;
+  const shell = new THREE.Group();
+  shell.add(houseTpl.clone(), base);
+  group.add(shell, room);
+  room.visible = false;
+  const meshes = g => { const l = []; g.traverse(o => { if (o.isMesh) l.push(o); }); return l; };
+  return { group, shell, room, shellHits: meshes(shell), roomHits: meshes(room) };
+}
+const houseHitList = () => [...houseMeshes].flatMap(([hid, h]) => (hid === inHouse ? h.roomHits : h.shellHits));
+// one lamp light for whichever house you're in (a light per house would slow everything down)
+const houseLight = new THREE.PointLight(0xffdcae, 0, 14, 1.3);
+scene.add(houseLight);
+function showRoom() {
+  for (const [hid, h] of houseMeshes) { h.room.visible = hid === inHouse; h.shell.visible = hid !== inHouse; }   // (parts of the shell would stick into the room)
+  const v = currentHouse();
+  houseLight.intensity = v ? 16 : 0;
+  if (v) { const q = fromHouse(v, 0.6, -1.8); houseLight.position.set(q[0], v.p[1] + HOUSE.floor + 1.9, q[1]); }
+}
+function syncHouses() {
+  if (!houseTpl) return;                     // the model is still loading; called again when it's there
+  const want = new Set();
+  for (const v of townState.houses) {
+    want.add(v.id);
+    let h = houseMeshes.get(v.id);
+    if (!h) { h = makeHouse(); scene.add(h.group); houseMeshes.set(v.id, h); }
+    h.group.position.fromArray(v.p); h.group.rotation.y = v.ry;
+    h.group.updateMatrixWorld(true);
+  }
+  for (const [hid, h] of houseMeshes) if (!want.has(hid)) {
+    scene.remove(h.group); houseMeshes.delete(hid);
+    h.room.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
+  }
+  if (arriving) {                            // back in town: start at your tent, or in your house
+    arriving = false;
+    if (!combat.dead && (townState.tents.some(t => t.owner === net.id) || townState.houses.some(h => h.home))) respawn();
+  }
+  const room = currentHouse();
+  if (inHouse && !room) inHouse = null;       // torn down around you
+  if (room && !room.in) townSend({ t: 'enter', hid: room.id });       // (back after a lost connection)
+  if (!inHouse && joined && !combat.dead) for (const v of townState.houses) {       // a house went up where you stand: you end up in front of it
+    const [lx, lz] = toHouse(v, pos.x, pos.z);
+    if (overHouseBox(HOUSE.walls, lx, lz)) { const q = fromHouse(v, 0, 6.2); pos.set(q[0], terrainHeight(q[0], q[1]), q[1]); vel.set(0, 0, 0); }
+  }
+  showRoom();
+  if (uiOpen === 'house') renderPanels();
+}
+function goInside(v, [lx, lz], facing) {
+  const q = fromHouse(v, lx, lz);
+  inHouse = v.id;
+  pos.set(q[0], v.p[1] + HOUSE.floor, q[1]); vel.set(0, 0, 0);
+  yaw = facing; pitch = 0; player.rotation.y = yaw;
+  if (tentHeld) holdTent(false);
+  showRoom();
+}
+function leaveHouse(tellServer = true) {
+  const v = currentHouse();
+  inHouse = null;
+  if (uiOpen === 'house') closePanel();
+  if (tellServer) townSend({ t: 'exit' });
+  if (v) {
+    const q = fromHouse(v, 0, 3.3);
+    pos.set(q[0], v.p[1] + 0.08, q[1]); vel.set(0, 0, 0);
+    yaw = v.ry + Math.PI; pitch = 0; player.rotation.y = yaw;
+  }
+  showRoom();
+}
+const atDesk = () => {
+  const v = currentHouse();
+  if (!v || combat.dead) return false;
+  const [lx, lz] = toHouse(v, pos.x, pos.z);
+  return Math.hypot(lx - HOUSE.desk[0], lz - HOUSE.desk[1]) < 1.7;
+};
+// what E does at a house: its door, from outside or inside, and the desk
+function houseAction() {
+  const room = currentHouse();
+  if (room) {
+    const [lx, lz] = toHouse(room, pos.x, pos.z);
+    if (Math.hypot(lx, lz - HOUSE.room[3]) < 1.4) return { label: 'Go outside', go: () => leaveHouse() };
+    if (atDesk()) return { label: 'House options', go: () => openPanel('house') };
+    return null;
+  }
+  for (const v of townState.houses) {
+    const [lx, lz] = toHouse(v, pos.x, pos.z);
+    if (Math.abs(lx) > 1.6 || lz < 2.5 || lz > 6.6) continue;
+    const whose = v.mine ? 'your house' : `${v.name || 'someone'}'s house`;
+    if (!v.can) return { label: `${whose[0].toUpperCase()}${whose.slice(1)}: you aren't allowed in`, go: () => toast(`Only ${v.name || 'the owner'} can let you in`) };
+    return { label: `Go into ${whose}`, go: () => { townSend({ t: 'enter', hid: v.id }); goInside(v, [0, HOUSE.room[3] - 0.7], v.ry); } };
+  }
+  return null;
+}
+
+// --- the desk: who may come in, where you wake up, tearing the house down
+let destroyAsked = 0;                        // tearing it down takes a second click
+function renderHouse() {
+  const v = currentHouse();
+  if (!v) return;
+  const row = (what, buttons, note = '') => `<div class="srow hrow"><span class="sname">${what}${note ? `<em>${note}</em>` : ''}</span><span>${buttons}</span></div>`;
+  document.getElementById('house-title').textContent = v.mine ? 'Your house' : `${v.name || 'Someone'}'s house`;
+  const tent = townState.tents.some(t => t.owner === net.id);
+  document.getElementById('house-home').textContent = v.home ? (tent ? 'You wake up at your tent first, and here once it is gone' : 'You wake up here') : v.sleep ? 'You don\'t wake up here' : 'You are a guest here';
+  let html = '';
+  if (v.sleep && !v.home) html += row('Wake up in this house', '<button data-h="sleep">Choose</button>');
+  else if (!v.mine && v.home) html += row('You wake up in this house', '<button data-h="nosleep">Stop</button>');
+  if (v.mine) {
+    html += '<div class="shead">Allowed in</div>';
+    html += v.guests.map(g => row(escapeHtml(g.name), `<button data-h="guest" data-g="${g.g}" data-on="${g.spawn ? 0 : 1}">${g.spawn ? 'Stop waking up here' : 'Let wake up here'}</button> <button data-h="remove" data-g="${g.g}">Remove</button>`,
+      `${g.on ? 'in town' : 'away'} · ${g.spawn ? 'may choose to wake up here' : 'may only visit'}`)).join('') || row('Nobody but you', '');
+    const free = net.playerList().filter(r => !v.guests.some(g => g.on === r.id));
+    html += '<div class="shead">In town now</div>';
+    html += free.map(r => row(escapeHtml(r.name), `<button data-h="allow" data-id="${escapeHtml(r.id)}">Allow in</button>`)).join('') || row('No one else to let in', '');
+    const sure = performance.now() < destroyAsked;
+    html += `<div class="shead">The house</div>${row('Tear the house down', `<button data-h="destroy">${sure ? 'Really? It is gone for good' : 'Destroy'}</button>`, 'You get nothing back')}`;
+  }
+  const el = document.getElementById('house-body');
+  if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
+}
+document.getElementById('house-body').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  const d = b.dataset;
+  if (d.h === 'sleep' || d.h === 'nosleep') townSend({ t: 'sleepHere', on: d.h === 'sleep' });
+  if (d.h === 'allow') townSend({ t: 'houseAllow', to: d.id });
+  if (d.h === 'guest') townSend({ t: 'houseGuest', guest: Number(d.g), spawn: d.on === '1' });
+  if (d.h === 'remove') townSend({ t: 'houseGuest', guest: Number(d.g), remove: true });
+  if (d.h === 'destroy') {
+    if (performance.now() < destroyAsked) { destroyAsked = 0; townSend({ t: 'houseDestroy' }); }
+    else destroyAsked = performance.now() + 4000;
+    renderHouse();
+  }
+});
+setInterval(() => { if (uiOpen === 'house') renderHouse(); }, 500);       // people come and go
+
+// --- choosing a spot: in front of you with the door towards you, like a tent
+function houseSpot() {
+  const x = pos.x - Math.sin(yaw) * HOUSE.ahead, z = pos.z - Math.cos(yaw) * HOUSE.ahead, spot = { p: [x, 0, z], ry: yaw };
+  const [x0, x1, z0, z1] = HOUSE.plot, others = townState.houses.filter(h => !h.mine);
+  let lo = Infinity, hi = -Infinity, problem = null;
+  for (let i = 0; i <= 10; i++) for (let j = 0; j <= 12; j++) {
+    const [wx, wz] = fromHouse(spot, x0 + (x1 - x0) * i / 10, z0 + (z1 - z0) * j / 12), y = terrainHeight(wx, wz);
+    lo = Math.min(lo, y); hi = Math.max(hi, y);
+    if (problem) continue;
+    if (Math.max(Math.abs(wx), Math.abs(wz)) > 290) problem = "You can't build out here";
+    else if (Math.abs(wx) < 5 && Math.abs(wz) < 56) problem = "You can't build on the main street";
+    else if (obstacles.some(o => wx + 1 > o.minX && wx - 1 < o.maxX && wz + 1 > o.minZ && wz - 1 < o.maxZ)) problem = "You can't build a house here";
+    else if (others.some(h => { const [lx, lz] = toHouse(h, wx, wz); return lx > x0 - 2 && lx < x1 + 2 && lz > z0 - 2 && lz < z1 + 2; })) problem = 'Too close to another house';
+  }
+  const near = (p, a, b) => { const [lx, lz] = toHouse(spot, p[0], p[2]); return Math.abs(lx) < a && Math.abs(lz) < b; };
+  if (!problem && townState.tents.some(t => near(t.p, 6, 7))) problem = 'There is a tent in the way';
+  if (!problem && townState.horses.some(h => !h.dead && near(h.p, 5.8, 6.7))) problem = 'There is a horse in the way';
+  if (!problem && hi - lo > HOUSE.slope) problem = 'The ground is too steep for a house';
+  return { x, z, y: hi, ry: yaw, problem };
+}
+const houseGhostMat = new THREE.MeshBasicMaterial({ color: 0xf3e6c8, transparent: true, opacity: 0.3, depthWrite: false });
+const houseGhost = new THREE.Group();
+houseGhost.visible = false; houseGhost.userData.house = true;
+scene.add(houseGhost);
+function updateHouseGhost() {
+  houseGhost.visible = tentHeld === 'house' && joined && !combat.dead;
+  if (!houseGhost.visible) return;
+  const sp = houseSpot();
+  houseGhost.position.set(sp.x, sp.y, sp.z); houseGhost.rotation.y = sp.ry;
+  houseGhostMat.color.setHex(sp.problem ? 0xd03a2a : 0xf3e6c8);
 }
 
 // ---------- Horses ----------
@@ -2930,15 +3208,25 @@ function spawnPoint() {
   for (let k = 0; k < 80; k++) {
     const a = rand(0, Math.PI * 2), r = rand(5, 34);
     const x = Math.sin(a) * r, z = Math.cos(a) * r, m = 2.5;
-    if (obstacles.some(o => x + m > o.minX && x - m < o.maxX && z + m > o.minZ && z - m < o.maxZ)) continue;
+    if (onHousePlot(x, z, 2) || obstacles.some(o => x + m > o.minX && x - m < o.maxX && z + m > o.minZ && z - m < o.maxZ)) continue;
     if (others.some(p => Math.hypot(p.x - x, p.z - z) < 5)) continue;
     return { x, z, yaw: Math.atan2(x, z) };
   }
   return { x: rand(-6, 6), z: 32, yaw: 0 };
 }
 const pos = new THREE.Vector3();   // feet position
+let inHouse = null;                // the id of the house you're inside
 function respawn() {
   const tent = townState.tents.find(t => t.owner === net.id);
+  const home = !tent && townState.houses.find(h => h.home);
+  const wasInside = inHouse;
+  inHouse = null;
+  if (wasInside) showRoom();         // died indoors: the house shows its outside again
+  if (home) {                       // no tent: wake up next to the bed, in your house (or the one you chose as a guest)
+    goInside(home, [-0.5 + rand(-0.3, 0.3), -3 + rand(-0.5, 0.5)], home.ry + Math.PI);
+    townSend({ t: 'enter', hid: home.id, spawn: true });
+    return;
+  }
   // with a tent pitched you wake up at its door, facing out
   const sp = tent ? { x: tent.p[0] + Math.sin(tent.ry) * 2, z: tent.p[2] + Math.cos(tent.ry) * 2, yaw: tent.ry + Math.PI } : spawnPoint();
   pos.set(sp.x, terrainHeight(sp.x, sp.z), sp.z); vel.set(0, 0, 0);
@@ -2955,11 +3243,25 @@ function overlaps(o, x, z) {
   return x + PLAYER_R > o.minX && x - PLAYER_R < o.maxX && z + PLAYER_R > o.minZ && z - PLAYER_R < o.maxZ;
 }
 function groundHeightAt(x, z) {
+  const room = currentHouse();
+  if (room) return room.p[1] + HOUSE.floor;
   let h = terrainHeight(x, z);
+  for (const v of townState.houses) for (const [lx, lz] of [toHouse(v, x, z)]) for (const b of HOUSE.solids) {
+    if (overHouseBox(b, lx, lz) && pos.y + STEP >= v.p[1] + b[4]) h = Math.max(h, v.p[1] + b[4]);
+  }
   for (const o of obstacles) if (overlaps(o, x, z) && pos.y + STEP >= o.top) h = Math.max(h, o.top);
   return h;
 }
 function blocked(x, z) {
+  const room = currentHouse();
+  if (room) {                       // inside: the room's walls and furniture
+    const [lx, lz] = toHouse(room, x, z), R = HOUSE.room;
+    return lx - PLAYER_R < R[0] || lx + PLAYER_R > R[1] || lz - PLAYER_R < R[2] || lz + PLAYER_R > R[3] || HOUSE.furniture.some(b => overHouseBox(b, lx, lz));
+  }
+  for (const v of townState.houses) {
+    const [lx, lz] = toHouse(v, x, z);
+    if (HOUSE.solids.some(b => v.p[1] + b[4] > pos.y + STEP && overHouseBox(b, lx, lz))) return true;
+  }
   for (const o of obstacles) if (overlaps(o, x, z) && o.top > pos.y + STEP) return true;
   return false;
 }
@@ -3184,6 +3486,13 @@ function update(dt, time) {
     );
     const minY = terrainHeight(camera.position.x, camera.position.z) + 0.3;
     if (camera.position.y < minY) camera.position.y = minY;
+    const room = currentHouse();
+    if (room) {                     // indoors the camera stays off the walls and ceiling
+      const R = HOUSE.room, l = toHouse(room, camera.position.x, camera.position.z);
+      const q = fromHouse(room, Math.min(R[1] - 0.2, Math.max(R[0] + 0.2, l[0])), Math.min(R[3] - 0.2, Math.max(R[2] + 0.2, l[1])));
+      camera.position.set(q[0], Math.min(room.p[1] + HOUSE.floor + HOUSE.ceiling - 0.2, Math.max(room.p[1] + HOUSE.floor + 0.2, camera.position.y)), q[1]);
+      if (camera.position.distanceTo(camTarget) < 1.1) player.visible = false;       // back against a wall: look past yourself
+    }
     camera.lookAt(camTarget);
     fpGun.visible = false;
   } else {
@@ -3256,6 +3565,7 @@ function update(dt, time) {
 
   updateSmoke(dt);
   updateTentGhost();
+  updateHouseGhost();
   updateHorses(dt);
   compassEl.style.display = compassOn && joined && !combat.dead ? 'block' : 'none';
   if (compassOn && joined && !combat.dead) drawCompass();
@@ -3270,7 +3580,7 @@ function refreshShootTargets() {
   shootTargets.length = 0;
   scene.traverse(o => {
     if (!o.isMesh || o === sky) return;
-    for (let p = o; p; p = p.parent) if (p === player || p === camera || p === eagleBird) return;
+    for (let p = o; p; p = p.parent) if (p === player || p === camera || p === eagleBird || p.userData.house) return;
     if (tumbleweeds.includes(o)) return;
     shootTargets.push(o);
   });

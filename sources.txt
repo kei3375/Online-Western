@@ -29,6 +29,10 @@ themselves may not be shared, so like the Mixamo files they stay out of the repo
   - "Animation ready Horse basemesh" by sidahearne (OBJ / FBX / ZTL / STL, ambient-occlusion map only; the game tints it
     and builds its skeleton in code). Free; licence not checked on the model page yet (the link below is its download page).
       https://www.cgtrader.com/items/5401075/download-page
+  - Wooden western house "FreeWoodHouse" (OBJ / FBX / Blender and others, photo textures; cut from 384k to ~21k triangles and 512 px
+    by tools/convert-house.py; the room inside is made in code). Author and licence not checked on the model page yet
+    (the link below is its download page).
+      https://www.cgtrader.com/items/7915531/download-page
 
 Sounds
   - assets/sounds/low.mp3   honor-loss sound from Red Dead Redemption 2 (Rockstar Games), supplied by the creator;
