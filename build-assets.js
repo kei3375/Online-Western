@@ -12,7 +12,8 @@ const ANIMS = ['breathing_idle', 'walking', 'standard_run', 'jump', 'crouch_idle
   'pistol_idle', 'pistol_walk', 'pistol_walk_backward', 'pistol_strafe', 'pistol_strafe_2', 'pistol_run'];
 const FILES = ['sounds/low.mp3', 'sounds/high.mp3', 'sounds/eagle.mp3', 'models/joe.fbx', 'models/erika.fbx', 'models/revolver/GLTF/RevolverExport.gltf',
   'models/town/saloon.glb', 'models/town/store.glb', 'models/town/sheriff.glb', 'models/town/church.glb', 'models/town/church_props.glb', 'models/horse_model/horse_game.glb',
-  'models/poncho/poncho_game.glb', 'models/western_house/house_game.glb', ...ANIMS.map(a => `models/anims/${a}.fbx`)];
+  'models/poncho/poncho_game.glb', 'models/western_house/house_game.glb',
+  'models/animals/deer.glb', 'models/animals/lion.glb', 'models/animals/wolf.glb', ...ANIMS.map(a => `models/anims/${a}.fbx`)];
 
 // The scrambling seed lives in index.html so the two always match
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');

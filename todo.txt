@@ -1,0 +1,16 @@
+- add deers npc; https://www.cgtrader.com/free-3d-models/animal/mammal/deer-animation; already downloaded and added to ./assets/models/
+    - add deers spawning on the north east side of map
+    - when killed can be picked up and sold for $75
+    - killing them plays low honor sound
+    - for now only 8 of them on a map at a time, they tend to statistically stay as a group, when one dies, it respawns somewhere else around the spawn area but slowly walks towards the group of deer
+- add mountain lion npc; https://www.cgtrader.com/free-3d-models/animal/mammal/realistic-lioness-3d-model-wildlife-game-asset; already downloaded and added to ./asset/models/
+    - spawns somewhere on the east, by defeult moves slowly towards deer npcs, when player is 40m or closer it attacks player
+    - when it jumps up to player it kills them immediately
+    - when in hostile mode it runs towards its target quickly
+    - when killed can be picked up and sold for $125
+    - killing them plays low honor sound
+    - for now only 1 on map at a time, respawns after 30s
+- add wolf npc; https://www.cgtrader.com/free-3d-models/animal/mammal/wolf-king-8a9a9e58-ea52-4928-b435-bd21bce75e9d; already downloaded and added to ./asset/models/
+    - spawns anywhere on map further than 50m from town
+    - when player is 20m or closer it attacks player; when it gets to player it causes leg wound (50% change that it's lethal thigh wound and 50% change that it's non lethal leg wound)
+    - when killed can be picked up as item sold for $50

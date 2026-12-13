@@ -549,6 +549,8 @@ async function loadTown(gltf, file) {
   }
   buildHorseTemplate((await gltf.parseAsync(file('models/horse_model/horse_game.glb'), '')).scene);
   syncHorses();
+  for (const k of Object.keys(ANIMAL_RIGS)) buildAnimalTemplate(k, (await gltf.parseAsync(file(`models/animals/${k}.glb`), '')).scene);
+  syncBeasts();
   const hm = (await gltf.parseAsync(file('models/western_house/house_game.glb'), '')).scene;
   buildHouseTemplate(hm);
   syncHouses();
@@ -1799,7 +1801,7 @@ function shoot() {
   showFlash(tmpV);
 
   raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-  const targets = [...shootTargets, ...houseHitList(), ...net.hitMeshes, ...horseHitList()];
+  const targets = [...shootTargets, ...houseHitList(), ...net.hitMeshes, ...horseHitList(), ...beastHitList()];
   if (eagleState.mode === 'alive') targets.push(eagleHitbox);
   const hit = raycaster.intersectObjects(targets, false)
     .find(h => { const o = h.object.userData.remote && h.object.userData.remote.net; return !(o && (o.dead || (riding && o.mt === riding.id))); });   // (not whoever shares your horse)
@@ -1815,6 +1817,12 @@ function shoot() {
       msg.k = 'eagle'; msg.h = eagleBird.position.toArray(); msg.et = Date.now();
       shootEagle(eagleBird.position, 'You', msg.et);
       sfx.sample('low', assets.lowHonor);
+    } else if (hit.object.userData.beast) {
+      puff(hit.point, n, 0x6e0f0f, 6);
+      sfx.hitMarker();
+      crosshair.classList.add('hit'); setTimeout(() => crosshair.classList.remove('hit'), 180);
+      hitDrop(beasts.get(hit.object.userData.beast).group.position.toArray());
+      msg.target = hit.object.userData.beast; msg.k = 'body'; msg.part = hit.object.userData.part;
     } else if (hit.object.userData.horse) {
       puff(hit.point, n, 0x6e0f0f, 6);
       sfx.hitMarker();
@@ -1857,7 +1865,7 @@ function showFlash(at) {
 const NAMES = ['Tex', 'Slim', 'Dusty', 'Hank', 'Wyatt', 'Doc', 'Butch', 'Jesse', 'Cody', 'Rusty', 'Zeke', 'Boone'];
 const NAMES_F = ['Annie', 'Belle', 'Calamity', 'Pearl', 'Dolly', 'Ruby', 'Daisy', 'Hattie', 'Etta', 'Lottie', 'Josie', 'Clementine'];
 // What the town server tells this player: their money, kills and satchel, money lying about, the leaderboard
-const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: 'hat_brown' }, loots: [], board: [], tents: [], horses: [], houses: [], notices: [] };
+const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: 'hat_brown' }, loots: [], board: [], tents: [], horses: [], beasts: [], houses: [], notices: [] };
 // This browser's secret UUID: the server keeps the player's name, character, money and belongings under it.
 // Only the server ever sees it; other players get the id of the current visit.
 const playerUuid = (() => {
@@ -2045,7 +2053,7 @@ const net = (() => {
     else if (m.t === 'reloaded') gunReset(r.av.gun);
     else if (m.t === 'died') {
       const by = m.by === id ? 'You' : m.by && remotes.get(m.by) ? remotes.get(m.by).name : null;
-      toast(m.gaveUp ? `${r.name} gave up the ghost` : by ? `${by} shot ${r.name} dead` : `${r.name} died`);
+      toast(m.gaveUp ? `${r.name} gave up the ghost` : m.mauled ? `A mountain lion killed ${r.name}` : by ? `${by} shot ${r.name} dead` : `${r.name} died`);
     }
   }
 
@@ -2059,7 +2067,7 @@ const net = (() => {
     const dist = toShot.length();
     sfx.gunshot(dist, Math.max(-1, Math.min(1, toShot.normalize().dot(right))));
     if (m.target === id) { if (!combat.dead) hitDrop([pos.x, groundHeightAt(pos.x, pos.z), pos.z]); gotShot(r, m.part); return; }
-    const struck = m.target && (remotes.get(m.target) || horses.get(m.target));
+    const struck = m.target && (remotes.get(m.target) || horses.get(m.target) || beasts.get(m.target));
     if (struck && (struck.net || struck.data)) hitDrop(struck.net ? feetOf(struck) : struck.group.position.toArray());
     if (!m.h) return;
     const point = new THREE.Vector3().fromArray(m.h), n = new THREE.Vector3().fromArray(Array.isArray(m.nv) ? m.nv : [0, 1, 0]);
@@ -2198,7 +2206,7 @@ function putBandage() {
 const woundToMend = () => combat.bleedOuts.some(b => b.where === 'heart') ? 'heart' : combat.bleedOuts.length ? 'leg' : null;
 let healOffer = null;                     // { need, price, until, from }: the price was named; E again pays it
 
-function gotShot(r, part) {
+function gotShot(r, part) {                // r: who did it (null: a wolf's bite)
   if (combat.dead) return;
   const t = nowS();
   combat.attacker = r;
@@ -2255,7 +2263,7 @@ function updateCombat() {
 }
 setInterval(updateCombat, 250);   // keeps the clock honest while the tab is in the background
 
-function die(gaveUp = false) {
+function die(gaveUp = false, mauled = false) {
   if (combat.dead) return;
   combat.dead = true;
   closePanel(false);
@@ -2267,7 +2275,7 @@ function die(gaveUp = false) {
   deathEl.style.display = 'flex';
   setClickToResume(false);
   document.exitPointerLock();
-  net.send({ t: 'died', by: gaveUp ? null : combat.attacker ? combat.attacker.id : null, gaveUp });
+  net.send({ t: 'died', by: gaveUp ? null : combat.attacker ? combat.attacker.id : null, gaveUp, mauled: mauled || undefined });
 }
 function rejoin() {
   Object.assign(combat, freshCombat());
@@ -2304,10 +2312,12 @@ document.getElementById('rejoin').addEventListener('click', rejoin);
 const SHOP_PRICES = {
   hat_brown: 10, hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
   glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000, house: 6000, bandage: 25,
-}, EAGLE_PRICE = 25;
+}, SELL_PRICES = { eagle: 25, deer: 75, lion: 125, wolf: 50 };
+const SELL_INFO = k => `Sell it to the merchant at the general store for $${SELL_PRICES[k]}.`;
 const HAT_INFO = 'Click (or press its 1-9 key) to wear it; again to take it off.';
 const ITEMS = {
-  eagle: { name: 'Bald eagle', info: `Sell it to the merchant at the general store for $${EAGLE_PRICE}.` },
+  eagle: { name: 'Bald eagle', info: SELL_INFO('eagle') },
+  deer: { name: 'Deer', info: SELL_INFO('deer') }, lion: { name: 'Mountain lion', info: SELL_INFO('lion') }, wolf: { name: 'Wolf', info: SELL_INFO('wolf') },
   hat_brown: { name: 'Brown hat', info: HAT_INFO },
   hat_white: { name: 'White hat', info: HAT_INFO }, hat_red: { name: 'Red hat', info: HAT_INFO },
   hat_black: { name: 'Black hat', info: HAT_INFO }, hat_blue: { name: 'Blue hat', info: HAT_INFO },
@@ -2335,6 +2345,19 @@ function itemIcon(key) {               // drawn once, as a little picture for th
     g.fillStyle = '#f2eee4'; g.beginPath(); g.arc(32, 21, 6, 0, Math.PI * 2); g.fill();
     g.beginPath(); g.moveTo(26, 47); g.lineTo(32, 58); g.lineTo(38, 47); g.closePath(); g.fill();
     g.fillStyle = '#e2b23a'; g.beginPath(); g.moveTo(30, 16); g.lineTo(34, 16); g.lineTo(32, 11); g.closePath(); g.fill();
+  } else if (key === 'deer' || key === 'lion' || key === 'wolf') {        // standing, seen from the side
+    const deer = key === 'deer', lion = key === 'lion';
+    g.fillStyle = g.strokeStyle = deer ? '#8d6b4c' : lion ? '#c08a52' : '#8a919c'; g.lineCap = 'round'; g.lineJoin = 'round';
+    const line = (w, ...q) => { g.lineWidth = w; g.beginPath(); g.moveTo(q[0], q[1]); for (let i = 2; i < q.length; i += 2) g.lineTo(q[i], q[i + 1]); g.stroke(); };
+    g.beginPath(); g.ellipse(33, 36, 16, deer ? 8 : 7, 0, 0, Math.PI * 2); g.fill();
+    for (const x of [21, 26, 42, 47]) line(deer ? 3 : 4, x, 40, x + 1, 57);
+    line(8, 19, 34, deer ? 13 : 12, deer ? 23 : 27);
+    g.beginPath(); g.ellipse(deer ? 10 : 10, deer ? 22 : 26, lion ? 7 : 7, lion ? 6 : 4.5, 0.25, 0, Math.PI * 2); g.fill();
+    line(3, 14, deer ? 18 : 21, 16, deer ? 15 : 16);
+    if (deer) { g.strokeStyle = '#d9c7a6'; line(2, 13, 18, 12, 10, 18, 3); line(2, 12, 10, 6, 5); line(2, 15, 18, 22, 12, 27, 4); line(2, 22, 12, 28, 11); }
+    else if (lion) line(2.5, 48, 33, 56, 40, 57, 49, 61, 51);
+    else line(7, 49, 34, 56, 41, 58, 47);
+    g.fillStyle = '#1c130c'; g.beginPath(); g.arc(9, deer ? 21 : 25, 1.3, 0, Math.PI * 2); g.fill();
   } else if (key === 'glasses') {
     g.fillStyle = '#2a2420'; g.strokeStyle = '#c49a48'; g.lineWidth = 3;
     for (const x of [21, 43]) { g.fillRect(x - 9, 18, 18, 30); g.beginPath(); g.ellipse(x, 48, 10, 5, 0, 0, Math.PI * 2); g.fill(); g.stroke(); }
@@ -2420,6 +2443,16 @@ function townMessage(m) {
     case 'loots': townState.loots = m.l; syncBags(); break;
     case 'tents': townState.tents = m.l; syncTents(); break;
     case 'horses': townState.horses = m.l; syncHorses(); break;
+    case 'beasts': townState.beasts = m.l; syncBeasts(); break;
+    case 'beastKill':
+      if (m.kind !== 'wolf') sfx.sample('low', assets.lowHonor);
+      toast(`You killed a ${ITEMS[m.kind].name.toLowerCase()}`);
+      break;
+    case 'mauled':                     // the mountain lion got them
+      if (combat.dead) break;
+      combat.attacker = null; sfx.hurt(); die(false, true); toast('A mountain lion killed you');
+      break;
+    case 'bitten': gotShot(null, m.part); if (!combat.dead) toast('A wolf bit your leg'); break;
     case 'horseAt': { const d = townState.horses.find(x => x.id === m.hid); if (d) { d.p = m.p; d.ry = m.ry; } break; }       // running to its owner
     case 'whistled': {
       const to = new THREE.Vector3().fromArray(m.at).sub(camera.position), dist = to.length();
@@ -2552,6 +2585,10 @@ function findAction() {
     const what = l.item ? `${(ITEMS[l.item] || { name: l.item }).name}${l.n > 1 ? ' ×' + l.n : ''}` : `$${l.amount}`;
     if (d < 2.3) consider(d, { label: l.body ? `Search the body ($${l.amount})` : `Pick up ${what}`, go: () => townSend({ t: 'loot', lid: l.id }) });
   }
+  for (const b of beasts.values()) {
+    const d = dist(b.data.p);
+    if (b.data.st === 'dead' && d < 2.8) consider(d, { label: `Pick up the ${ITEMS[b.data.kind].name.toLowerCase()}`, go: () => townSend({ t: 'pickBeast', bid: b.data.id }) });
+  }
   if (eagleState.mode === 'down') {
     const d = dist(eagleBird.position.toArray());
     if (d < 2.8) consider(d, { label: 'Pick up the eagle', go: () => townSend({ t: 'pickupEagle', et: eagleState.et }) });
@@ -2642,11 +2679,13 @@ function renderPanels() {
   if (uiOpen === 'shop') {
     document.getElementById('shop-money').textContent = '$' + me.money;
     document.getElementById('shop-who').textContent = shopMerchant ? `${shopMerchant.name}, the merchant` : '';
-    const eagles = me.inv.eagle || 0;
-    let html = `<div class="shead">Sell</div>
-      <div class="srow"><img src="${itemIcon('eagle')}" alt=""><span class="sname">Bald eagle<em>you have ${eagles}</em></span><span class="sprice">$${EAGLE_PRICE}</span>
-        <span><button data-sell="1" ${eagles ? '' : 'disabled'}>Sell one</button><button data-sell="all" ${eagles ? '' : 'disabled'}>Sell all</button></span></div>
-      <div class="shead">Buy</div>`;
+    let html = '<div class="shead">Sell</div>';
+    for (const k of Object.keys(SELL_PRICES)) {
+      const have = me.inv[k] || 0;
+      html += `<div class="srow"><img src="${itemIcon(k)}" alt=""><span class="sname">${ITEMS[k].name}<em>you have ${have}</em></span><span class="sprice">$${SELL_PRICES[k]}</span>
+        <span><button data-sell="1" data-item="${k}" ${have ? '' : 'disabled'}>Sell one</button><button data-sell="all" data-item="${k}" ${have ? '' : 'disabled'}>Sell all</button></span></div>`;
+    }
+    html += '<div class="shead">Buy</div>';
     for (const k of Object.keys(SHOP_PRICES)) {
       html += `<div class="srow"><img src="${itemIcon(k)}" alt=""><span class="sname">${ITEMS[k].name}<em>${k === 'horse' ? (townState.horses.some(h => h.owner === net.id && !h.dead) ? 'yours waits in town; a new one replaces it' : 'waits for you in the street') : `you have ${me.inv[k] || 0}`}</em></span><span class="sprice">$${SHOP_PRICES[k]}</span>
         <span><button data-buy="${k}" ${me.money >= SHOP_PRICES[k] ? '' : 'disabled'}>Buy</button></span></div>`;
@@ -3349,6 +3388,132 @@ function updateHorses(dt) {
     animateHorse(h, dt, d.dead ? 0 : h.v);
   }
 }
+// ---------- Animals: deer, the mountain lion, wolves ----------
+// The server moves them. Their models come as standing sculpts, so like the horse they get a light skeleton here, and their legs swing in code.
+// front, back: z of the shoulders and hips; hip: y the legs swing from; belly: y up to which a leg is all leg; knee: y it folds at; gaps: z between which there are no legs;
+// neck, tail: [y, z] of the joint; neckTo: z from which everything moves with the head; side: how high it lies on its side
+const ANIMAL_RIGS = {
+  deer: { front: -0.42, back: 0.34, hip: 0.88, belly: 0.64, knee: 0.4, gaps: [-0.22, 0.1], neck: [1.05, -0.5], neckTo: -0.85, neckY: 0.82, tail: [1.05, 0.44], isTail: () => 0, side: 0.2,
+    body: [0.42, 0.55, 1.15, 0.92, -0.05], head: [0.3, 0.5, 0.6, 1.2, -1] },
+  lion: { front: -0.42, back: 0.32, hip: 0.68, belly: 0.48, knee: 0.27, gaps: [-0.28, 0.1], neck: [0.8, -0.55], neckTo: -0.8, neckY: 0.62, tail: [0.78, 0.43],
+    isTail: (x, y, z) => Math.abs(x) > 0.05 ? 0 : y < 0.5 ? (z > 0.3 ? 1 : 0) : smooth01(0.41, 0.47, z), side: 0.16,
+    body: [0.36, 0.4, 1.1, 0.65, -0.05], head: [0.3, 0.32, 0.45, 0.92, -0.88] },
+  wolf: { front: -0.28, back: 0.3, hip: 0.64, belly: 0.46, knee: 0.27, gaps: [-0.14, 0.1], neck: [0.76, -0.34], neckTo: -0.56, neckY: 0.6, tail: [0.76, 0.38],
+    isTail: (x, y, z) => smooth01(0.42, 0.5, z), side: 0.14,
+    body: [0.34, 0.4, 0.95, 0.62, -0.02], head: [0.26, 0.34, 0.42, 0.9, -0.6] },
+};
+const animalTpl = {};                      // kind -> the skinned model, cloned for each animal
+function buildAnimalTemplate(kind, src) {
+  const R = ANIMAL_RIGS[kind], parts = [];
+  src.updateMatrixWorld(true);
+  src.traverse(o => { if (o.isMesh) parts.push({ geo: o.geometry.clone().applyMatrix4(o.matrixWorld), mat: o.material.clone() }); });
+  // where each leg is at knee height: LF, RF, LH, RH
+  const legOf = (x, z) => (z < (R.gaps[0] + R.gaps[1]) / 2 ? 0 : 2) + (x < 0 ? 0 : 1);
+  const knees = [0, 1, 2, 3].map(() => ({ x: 0, z: 0, k: 0 }));
+  for (const { geo } of parts) {
+    const P = geo.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+      if (Math.abs(y - R.knee) < 0.05 && Math.abs(x) > 0.03 && R.isTail(x, y, z) < 0.5) { const l = knees[legOf(x, z)]; l.x += x; l.z += z; l.k++; }
+    }
+  }
+  for (const l of knees) { l.x /= l.k || 1; l.z /= l.k || 1; }
+  // bones: 0 root, 1-4 upper legs, 5-8 lower legs, 9 neck, 10 tail
+  const bone = (parent, x, y, z) => { const b = new THREE.Bone(); b.position.set(x, y, z); if (parent) parent.add(b); return b; };
+  const root = bone(null, 0, 0, 0), bones = [root];
+  const hips = knees.map((l, i) => [l.x, R.hip, i < 2 ? R.front : R.back]);
+  const uppers = hips.map(h => bone(root, ...h));
+  bones.push(...uppers, ...uppers.map((u, i) => bone(u, 0, R.knee - R.hip, knees[i].z - hips[i][2])));
+  bones.push(bone(root, 0, R.neck[0], R.neck[1]), bone(root, 0, R.tail[0], R.tail[1]));
+  root.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones), scene = new THREE.Group();
+  scene.add(root);
+  for (const { geo, mat } of parts) {
+    const P = geo.attributes.position, n = P.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    for (let i = 0; i < n; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), li = legOf(x, z);
+      const wT = R.isTail(x, y, z);
+      const wN = y > R.neckY + 0.5 ? 1 : (1 - wT) * smooth01(R.neckY - 0.1, R.neckY + 0.1, y) * smooth01(-R.neck[1], -R.neckTo, -z);     // (that high up it's antlers)
+      const inLeg = li < 2 ? smooth01(-R.gaps[0], -R.gaps[0] + 0.1, -z) : smooth01(R.gaps[1], R.gaps[1] + 0.1, z);
+      const wU = (1 - smooth01(R.belly, R.hip, y)) * (y < R.belly - 0.05 ? 1 : inLeg) * (1 - wN) * (1 - wT);
+      const wL = 1 - smooth01(R.knee - 0.07, R.knee + 0.07, y);
+      const ws = [[0, Math.max(0, 1 - wU - wN - wT)], [1 + li, wU * (1 - wL)], [5 + li, wU * wL], [9, wN], [10, wT]].sort((a, b) => b[1] - a[1]).slice(0, 4);
+      const sum = ws.reduce((a, w) => a + w[1], 0) || 1;
+      ws.forEach((w, k) => { si[i * 4 + k] = w[0]; sw[i * 4 + k] = w[1] / sum; });
+    }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4));
+    mat.metalness = 0; mat.roughness = 0.85;
+    const m = new THREE.SkinnedMesh(geo, mat);
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+    m.bind(skeleton, new THREE.Matrix4());
+  }
+  animalTpl[kind] = scene;
+}
+const beasts = new Map();                  // id -> { group, inner, bones, data, phase, v, prev, deadT, hits }
+function makeBeast(d) {
+  const R = ANIMAL_RIGS[d.kind], group = new THREE.Group(), inner = SkeletonUtils.clone(animalTpl[d.kind]);
+  group.add(inner);
+  let b = null;
+  inner.traverse(o => { if (o.isSkinnedMesh) b = o.skeleton.bones; });
+  // bullets hit an invisible body and head around it: [width, height, length, y, z]
+  const hits = ['body', 'head'].map(part => {
+    const [w, h, l, y, z] = R[part], m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), horseHitMat);
+    m.position.set(0, y, z); m.userData = { beast: d.id, part };
+    group.add(m);
+    return m;
+  });
+  group.position.fromArray(d.p); group.rotation.y = d.ry;
+  scene.add(group);
+  return { group, inner, bones: { root: b[0], up: b.slice(1, 5), low: b.slice(5, 9), neck: b[9], tail: b[10] }, data: d, phase: Math.random(), v: 0, prev: null, deadT: d.st === 'dead' ? 1 : 0, hits, t: Math.random() * 60, graze: 0, air: 0 };
+}
+function syncBeasts() {
+  const want = new Set();
+  for (const d of townState.beasts) {
+    if (!animalTpl[d.kind]) continue;
+    want.add(d.id);
+    if (!beasts.has(d.id)) beasts.set(d.id, makeBeast(d));
+    beasts.get(d.id).data = d;
+  }
+  for (const [bid, b] of beasts) if (!want.has(bid)) { scene.remove(b.group); for (const m of b.hits) m.geometry.dispose(); beasts.delete(bid); }
+}
+const beastHitList = () => [...beasts.values()].filter(b => b.data.st !== 'dead').flatMap(b => b.hits);
+function updateBeasts(dt) {
+  for (const b of beasts.values()) {
+    const d = b.data, g = b.group, B = b.bones, dead = d.st === 'dead', leap = d.st === 'leap';
+    tmpV.fromArray(d.p);
+    if (tmpV.distanceTo(g.position) > 8) g.position.copy(tmpV); else g.position.lerp(tmpV, Math.min(1, dt * 10));
+    const a = d.ry - g.rotation.y;
+    g.rotation.y += Math.atan2(Math.sin(a), Math.cos(a)) * Math.min(1, dt * 7);
+    let v = b.prev && dt > 0 ? Math.hypot(g.position.x - b.prev.x, g.position.z - b.prev.z) / dt : 0;
+    if (v > 25) v = 0;
+    b.prev = (b.prev || new THREE.Vector3()).copy(g.position);
+    b.v += ((dead ? 0 : v) - b.v) * Math.min(1, dt * 6);
+    // dead: over onto its side
+    b.deadT = dead ? Math.min(1, b.deadT + dt * 1.8) : 0;
+    const fall = 1 - Math.pow(1 - b.deadT, 3), s = b.v;
+    b.inner.rotation.z = fall * Math.PI / 2;
+    b.inner.position.y = ANIMAL_RIGS[d.kind].side * fall;
+    b.t += dt;
+    b.phase += dt * (s < 0.1 ? 0 : s < 3 ? 0.45 + s * 0.4 : 1.5 + s * 0.13);          // strides per second
+    const run = smooth01(3, 5, s), amp = Math.min(1, s / 0.8) * (0.32 + 0.33 * run);
+    b.air += ((leap ? 1 : 0) - b.air) * Math.min(1, dt * 12);
+    for (let i = 0; i < 4; i++) {
+      const off = LEG_OFF.walk[i] + (LEG_OFF.gallop[i] - LEG_OFF.walk[i]) * run, ph = 2 * Math.PI * (b.phase + off);
+      B.up[i].rotation.x = amp * Math.sin(ph) * (1 - b.air) + b.air * (i < 2 ? 1.1 : -0.8);       // in a jump: front paws out, hind legs stretched
+      B.low[i].rotation.x = -Math.max(0, Math.cos(ph)) * amp * (i < 2 ? 1.6 : 0.75) * (1 - b.air);
+    }
+    const beat = Math.sin(2 * Math.PI * b.phase);
+    B.root.position.y = Math.abs(beat) * 0.05 * Math.min(1, s / 2);
+    B.root.rotation.x = beat * 0.08 * run + b.air * 0.25;
+    // a deer standing about lowers its head to graze now and then
+    b.graze += ((d.kind === 'deer' && !dead && s < 0.1 && Math.sin(b.t * 0.35) > 0 ? 1 : 0) - b.graze) * Math.min(1, dt * 1.5);
+    B.neck.rotation.x = Math.sin(b.t * 0.7) * 0.04 * (1 - fall) + Math.sin(4 * Math.PI * b.phase) * 0.05 * amp - 0.95 * b.graze - 0.15 * run * (1 - b.air);
+    B.tail.rotation.y = Math.sin(b.t * 1.6) * 0.2 * (1 - run) * (1 - fall);
+    B.tail.rotation.x = -0.5 * run * (1 - fall);
+  }
+}
 // riding: { id, ry, speed, back (S held from standing: walking backwards), since, pass (sitting behind the rider) }
 const SEAT_BACK = 0.46;                    // m behind the saddle
 let riding = null;
@@ -3526,7 +3691,7 @@ document.getElementById('shop-body').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.buy) townSend({ t: 'buy', item: b.dataset.buy });
-  if (b.dataset.sell) townSend({ t: 'sell', item: 'eagle', count: b.dataset.sell === 'all' ? 1e6 : 1 });
+  if (b.dataset.sell) townSend({ t: 'sell', item: b.dataset.item, count: b.dataset.sell === 'all' ? 1e6 : 1 });
 });
 
 // ---------- Movement / physics ----------
@@ -3923,6 +4088,7 @@ function update(dt, time) {
   updateTentGhost();
   updateHouseGhost();
   updateHorses(dt);
+  updateBeasts(dt);
   compassEl.style.display = compassOn && joined && !combat.dead ? 'block' : 'none';
   if (compassOn && joined && !combat.dead) drawCompass();
   updateTownUi();

@@ -68,6 +68,11 @@ all bandits (regular and extreme):
 - if a player shoots within ~30m of a bandit while aiming his way (within ~25 degrees, or within 3m of the line of fire), the bandit starts shooting back at that player, even if the shot missed; an extreme bandit brings his gang with him
 
 
+wild animals (dead ones can be picked up with E and sold to the merchant):
+- deer: 8, north-east of town, tend to stay together; $75; low honor sound; a dead one is replaced after [10-20]s elsewhere in the area and walks to the others
+- mountain lion: 1, in the east, walks slowly towards the deer; attacks players within 40m, its jump kills at once; $125; low honor sound; a new one after 30s
+- wolves: 3, at least 50m from town; attack players within 20m: one bite to the leg, 50% the thigh (lethal), 50% the shin; $50; a new one after 30s
+
 
 ---
 

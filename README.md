@@ -30,7 +30,7 @@ A browser shooter with a first- or third-person view, set in a Wild West town, w
 | **left mouse button** | shoot (the first click draws the gun); without aiming you can shoot twice as fast, but the gun kicks much harder |
 | `R` | reload (6 rounds) |
 | `V` | switch between 1st and 3rd person view (over the right shoulder, with or without the gun out) |
-| `E` | get on or off a horse, sit behind another rider, pitch a tent or build a house you're carrying, go in or out of a house, use its desk, chest or bed, read the bulletin board, search a body, pick up a money pouch or the eagle, trade with the merchant, talk to the townsfolk, give money to another player |
+| `E` | get on or off a horse, sit behind another rider, pitch a tent or build a house you're carrying, go in or out of a house, use its desk, chest or bed, read the bulletin board, search a body, pick up a money pouch, the eagle or a dead animal, trade with the merchant, talk to the townsfolk, give money to another player |
 | `Q` | satchel (inventory); `Q` or `Esc` closes the satchel, the merchant window and the pause menu |
 | `1`–`9` | use the item on that slot of your bar (hat, poncho, bandage, field glasses, compass, tent, house) |
 | `Enter` | chat: type a message and press `Enter`; only players within 15 m hear it (`Esc` cancels) |
@@ -91,13 +91,22 @@ NPC bodies use the same hit rules as players (head, heart, thigh, arm…).
 
 - **Walls:** NPCs go round buildings, houses and the bulletin board and can't walk into them; only the clergy is ever inside the church. A bandit who can't get at someone for 30 s gives up.
 - **7 townsfolk:** walk around town, have names from `assets/man-names.txt` / `assets/women-names.txt` and one of the two characters, carry no weapons. Each carries $0–35. They flee when someone shoots nearby or when they get hit. `E` next to one who isn't running makes them stop, face you and say something, which everyone within 15 m reads in the chat. What they say is picked from `assets/npc_texts.txt`, one line per saying (up to 200 characters); changes to the file work right away, without restarting the server. Killing a townsperson, the merchant or the clergyperson plays the honor-loss sound, killing any bandit the honor-gain sound; after 10–15 s a new one appears in town.
-- **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles; sells hats, the poncho and black poncho, bandages, field glasses, the compass, tents, horses and houses. After death (carries nothing) a new one arrives after 10–15 s.
+- **Merchant:** walks to the General Store and stands on the porch; "Merchant" and a name above the head, wears a blue hat. Buys eagles, deer, mountain lions and wolves; sells hats, the poncho and black poncho, bandages, field glasses, the compass, tents, horses and houses. After death (carries nothing) a new one arrives after 10–15 s.
 - **Clergyman / clergywoman:** stands at the pulpit inside the church, in a black hat and black poncho. Bleeding out? Press `E` next to them: they name a price ($75 for a leg, $200 for the heart), and `E` again pays and stops the bleeding. A shot thigh still limps for 30 s afterwards (no sprinting, jumping or crouching). If killed, a new one is back at the pulpit in 10–15 s.
 - **Bandits:** three, roaming outside town; a bounty ($10–100) and a name above the head, black hat. 9 in 10 are men. Now and then they raid someone in town (a player or a townsperson); a player outside town is attacked much more often. They aim quite well: up close they hit about 80% of the time, from afar less often (40% at least). For killing a bandit the bounty goes straight to your money, and $2–50 more is left by the body to take. A killed bandit never comes back: after 10–20 s a brand-new one appears (new name, character and bounty), and the server never reuses the names of killed bandits.
 - **Extreme bandits (the gang):** while no player is within 50 m of any of them, grey smoke rises from their camp, so you can find them from afar. Six, far from town (150–280 m from the centre). Bounty from $1 to $500, $2–50 by the body. They stick together: when walking they usually head towards the rest of the gang, and a new one usually appears next to the others. They don't raid the town, but they shoot at a player who comes within about 45 m. Whoever shoots one (even killing it with one shot) has the rest of the gang nearby (about 60 m) on their back. They don't chase a player back towards town. They don't respawn one by one, only as a whole gang: when the gang is beaten, six brand-new ones appear 30–60 s later at a new camp (at least 120 m from players). The gang is beaten when all are dead, or 1–2 are left and either they ran more than 60 m from where the last one fell, or only two have been left for a minute; those survivors join the new gang, so there are always six.
 - **Bandit movement:** they run only for a reason: a straight path to someone more than 30 m away, or a fresh wound (last 6 s). Otherwise they walk (during a chase with the gun drawn). After a sharp turn they walk for a moment, and they go around a building on one chosen side. They shoot standing still within 18 m and move on only when the target goes more than 24 m away. After a raid they walk away calmly, unless they've been shot.
 - **Aiming at a bandit:** hold your aim on any bandit within 15 m for about half a second, with nothing in between, and he turns on you if he sees you: he has to be facing your way (you can be up to 80° off to his side), so aiming at his back is safe (one of the gang brings the others along). A bandit already fighting a player sticks with them.
 - **Shooting towards a bandit:** when a player fires within about 30 m of a bandit (regular or gang), aiming his way (within about 25° or 3 m of the line of fire), the bandit starts shooting at that player, even if the shot missed.
+
+## Wild animals
+
+The server moves them; they walk round houses and buildings. A shot to the head kills any of them; two body shots kill a deer or a wolf, three a mountain lion. A dead one lies there for 90 s: `E` puts it in your satchel, and the merchant buys it. They don't count as kills on the leaderboard.
+
+- **Deer:** eight, north-east of town, usually together, grazing and slowly moving about. $75 each. When one dies, another turns up 10–20 s later somewhere else in their country and walks over to the rest. Shooting one plays the honor-loss sound. They don't run from gunfire.
+- **Mountain lion:** one, in the east. It walks slowly towards the deer and prowls round them (without hurting them). Within 40 m of a player it runs at them (17 m/s; a sprinting player does 6.5, a galloping horse 11) and from 5 m it jumps, which kills at once. $125. A new one comes 30 s after it dies. Shooting it plays the honor-loss sound.
+- **Wolves:** three, anywhere on the map at least 50 m from the edge of town. Within 20 m of a player a wolf runs at them and bites a leg once: half the bites are to the thigh (bleeding out, limping), half to the shin (no running for 10–20 s). Then it makes off and leaves that player alone for 20 s. $50. A new one comes 30 s after one dies.
+- Nobody is attacked inside a house. An animal that can't get at someone for 12 s (in the church, say), or is left well behind, gives up.
 
 ## Combat rules
 
@@ -118,7 +127,7 @@ The game turns the hit point into a body part by picking the skeleton bone close
 **Bleeding out**
 - The screen turns red from the edges.
 - Several wounds add up their blood loss, so death comes sooner.
-- Every hit leaves one big drop of blood on the ground beside whoever was hit (player, NPC or horse).
+- Every hit leaves one big drop of blood on the ground beside whoever was hit (player, NPC, horse or wild animal).
 - Whoever bleeds out, player or NPC, leaves drops of blood behind; they dry up after a minute. A bandage on every wound stops the trail.
 - Bandages slow it down: each wound takes two, to a half and then a quarter of its speed.
 - The timer keeps running when the browser tab is in the background.
@@ -163,7 +172,7 @@ The game turns the hit point into a body part by picking the skeleton bone close
 index.html          the whole game (Three.js 0.160 from the unpkg CDN): world, characters, animations,
                     weapon, sounds, combat, networking
 server.js           Node server: serves index.html, assets.bin and the name lists, relays player messages (/ws)
-town.js             the server-run town: NPCs, money, satchels, loot, horses, houses, chests, bulletin board, eagle, leaderboard
+town.js             the server-run town: NPCs, money, satchels, loot, horses, houses, chests, bulletin board, eagle, wild animals, leaderboard
 assets/man-names.txt    men's names (suggestions for players and NPC names)
 assets/women-names.txt  women's names
 assets/npc_texts.txt    what the townsfolk say, one line each
@@ -171,6 +180,7 @@ sources.txt         where every model, animation, sound and library comes from
 build-assets.js     packs the models and the sounds from assets/ into assets.bin
 tools/convert-models.py  turns the downloaded CGTrader models into small game-ready GLBs (Blender)
 tools/convert-house.py   the same for the house players can buy
+tools/convert-animals.py the same for the deer, the mountain lion and the wolf
 assets.bin          packed models (generated, ~80 MB)
 package.json        dependency: ws
 npcs.txt            NPC specification
@@ -191,6 +201,8 @@ assets/models/      source models (licence forbids sharing them as files)
   buildings/          CGTrader building set (OBJ + TGA, as downloaded)
   church/             CGTrader church (zip as downloaded, unpacked into church/files/)
   horse_model/        CGTrader horse (as downloaded) and horse_game.glb (made by tools/convert-models.py)
+  deer_model/, lion_model/, wolf_model/  CGTrader animals (as downloaded)
+  animals/            deer, lion and wolf GLBs (made by tools/convert-animals.py; their skeletons are built in code)
   poncho/             CGTrader poncho (as downloaded) and poncho_game.glb (made by tools/convert-models.py)
   town/               saloon, store, sheriff and church GLBs (made by tools/convert-models.py)
   western_house/      CGTrader house (as downloaded) and house_game.glb (made by tools/convert-house.py)
@@ -298,5 +310,6 @@ Backups of the server folder are in `~/backups/` on the VPS.
 - **Honor-loss and honor-gain sounds** (`assets/sounds/low.mp3`, `high.mp3`): third-party sounds, not licensed by this project.
 - **Eagle cry** (`assets/sounds/eagle.mp3`): supplied by the creator; see `sources.txt`.
 - **Buildings, church, poncho and horse:** free CGTrader models under the "Royalty Free License (no AI)" (authors and links in `sources.txt`); like the Mixamo files, they ship only inside `assets.bin`.
+- **Deer, mountain lion and wolf:** free CGTrader models, also only inside `assets.bin`; their licences are still to be checked (links in `sources.txt`).
 - **The rest of the world** is built in code, and the other sounds are synthesized with Web Audio: signs, the bulletin board, the inside of the house, terrain, cacti, barrels, tumbleweeds, the eagle, the sky.
 - **Libraries:** Three.js 0.160 (MIT, from the unpkg CDN) and `ws` (MIT).

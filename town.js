@@ -27,7 +27,18 @@ const AIM_R = 15, AIM_TIME = 0.4;      // aim at a bandit this close (m) for thi
 const SIGHT = Math.cos(80 * Math.PI / 180);      // he sees what's within 80 degrees of where he faces
 const SMOKE_R = 50;                   // the gang's fire smokes while no player is this close
 const NOTICES = { all: 12, length: 140, x: -5, z: -7.5 };   // the bulletin board: how many notes it holds, and how long they can be
-const EAGLE_PRICE = 25;
+const SELL = { eagle: 25, deer: 75, lion: 125, wolf: 50 };      // what the merchant pays
+// The animals. hp: a body shot takes 34, the head 100; back: s until a dead one is replaced; hunts: m at which it goes for a player;
+// walk, run: m/s (a player sprints at 6.5, a horse gallops at 11)
+const BEASTS = {
+  deer: { count: 8, hp: 60, back: [10, 20], walk: 1.1 },
+  lion: { count: 1, hp: 100, back: [30, 30], walk: 1.2, run: 17, hunts: 40 },
+  wolf: { count: 3, hp: 60, back: [30, 30], walk: 1.3, run: 7.5, hunts: 20 },
+};
+const DEER_LAND = [80, 260, -260, -80];       // north-east of town (x0, x1, z0, z1; north is -z)
+const LION_LAND = [110, 270, -120, 120];      // the east
+const WOLF_MIN = TOWN_R + 50;                 // wolves keep this far from the middle of town: 50 m from its edge
+const BODY_STAYS = 90;                        // s a dead animal can be picked up
 const NPC_COUNT = 7, BANDIT_COUNT = 3, GANG_COUNT = 6
 const GANG_MIN = 150, GANG_MAX = 280;   // the extreme bandits' country, far out in the desert;
 
@@ -96,7 +107,7 @@ const houseY = h => Math.max(...plotPoints(h).map(q => terrainHeight(q[0], q[1])
 const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 2654435761) >>> 0) % 35001;
 
 const ITEM_NAMES = {
-  eagle: 'bald eagle', glasses: 'field glasses', compass: 'compass', tent: 'tent', house: 'house', bandage: 'bandage', hat_brown: 'brown hat', hat_white: 'white hat', hat_red: 'red hat',
+  eagle: 'bald eagle', deer: 'deer', lion: 'mountain lion', wolf: 'wolf', glasses: 'field glasses', compass: 'compass', tent: 'tent', house: 'house', bandage: 'bandage', hat_brown: 'brown hat', hat_white: 'white hat', hat_red: 'red hat',
   hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat', poncho: 'poncho', poncho_black: 'black poncho',
 };
 const itemName = k => ITEM_NAMES[k] || k;
@@ -155,6 +166,8 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   const loots = new Map();            // money left on the ground: 'p:<player>' (a body) or 'bag:N' (a dropped bag, money or an item)
   const tents = new Map();            // 'tent:N' -> a player's tent, where they wake up
   const horses = new Map();           // 'horse:N' -> a player's horse (one each): stands where it was left, anyone can ride it
+  const beasts = new Map();           // 'beast:N' -> an animal (deer, mountain lion, wolf)
+  const beastsBack = [];              // { kind, at }: the dead ones' replacements
   const houses = new Map();           // 'house:N' -> a player's house (one each); stands on while its owner is away
   let BOXES = TOWN_BOXES.concat([CHURCH]), WALLS = TOWN_BOXES.filter(b => b[4] > 0.5);   // what NPCs walk around / what stops bullets, houses included
   let SOLID = WALLS.concat([CHURCH]);     // what no NPC can walk into: the walls, the whole church and the houses' plots (porches they can step onto)
@@ -945,8 +958,160 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     if (t > n.waitUntil) n.target = wanderTarget(n);
   }
 
+  // ---------- animals ----------
+  const herd = { x: 0, z: 0, moveAt: 0 };          // where the deer tend to be
+  function beastSpot(kind) {                       // somewhere for a new one, out of reach of any player
+    let x = 0, z = 0;
+    for (let k = 0; k < 200; k++) {
+      const L = kind === 'deer' ? DEER_LAND : kind === 'lion' ? LION_LAND : [-280, 280, -280, 280];
+      x = rand(L[0], L[1]); z = rand(L[2], L[3]);
+      if (inside(x, z, SOLID, 1.2) || (kind === 'wolf' && Math.hypot(x, z) < WOLF_MIN)) continue;
+      if (kind === 'deer' && Math.hypot(x - herd.x, z - herd.z) < 50) continue;       // (it walks over to the others)
+      if (k < 100 && [...players.values()].some(p => p.seen && !p.dead && Math.hypot(p.p[0] - x, p.p[2] - z) < 60)) continue;
+      break;
+    }
+    return { x, z };
+  }
+  function spawnBeast(kind, at) {
+    const q = at || beastSpot(kind), id = 'beast:' + (++seq);
+    beasts.set(id, { id, kind, x: q.x, z: q.z, y: groundAt(q.x, q.z), ry: rand(0, Math.PI * 2), hp: BEASTS[kind].hp, st: 'idle', target: null, waitUntil: now() + rand(0, 6),
+      dead: false, diedAt: 0, prey: null, lostAt: 0, path: null, leap: null, runUntil: 0, wary: new Map() });      // wary: players it leaves alone for now -> until when
+  }
+  herd.x = rand(DEER_LAND[0] + 40, DEER_LAND[1] - 40); herd.z = rand(DEER_LAND[2] + 40, DEER_LAND[3] - 40);
+  for (let i = 0; i < BEASTS.deer.count; i++) {
+    const a = rand(0, Math.PI * 2), d = rand(2, 14), q = { x: herd.x + Math.sin(a) * d, z: herd.z + Math.cos(a) * d };
+    spawnBeast('deer', q); stepOut([...beasts.values()].pop());
+  }
+  for (const kind of ['lion', 'wolf']) for (let i = 0; i < BEASTS[kind].count; i++) spawnBeast(kind);
+  function beastHit(v, part, p) {
+    if (v.dead) return;
+    v.hp -= part === 'head' ? 100 : 34;
+    if (v.hp > 0) return;
+    v.dead = true; v.diedAt = now(); v.st = 'dead'; v.target = null; v.prey = null; v.leap = null; v.y = groundAt(v.x, v.z);
+    beastsBack.push({ kind: v.kind, at: now() + rand(BEASTS[v.kind].back[0], BEASTS[v.kind].back[1]) });
+    sendTo(p.id, { t: 'beastKill', kind: v.kind });
+  }
+  // a step at a run towards a spot, round whatever is in the way; false: it's not a straight run
+  function chase(v, tx, tz, speed, dt) {
+    const t = now(), tp = { x: tx, z: tz }, direct = walkable(v, tx, tz, SOLID);
+    if (direct) v.path = null;
+    else if (!v.path || t > v.repath || Math.hypot(v.path.x - v.x, v.path.z - v.z) < 1) { v.path = detourTarget(v, tp) || tp; v.repath = t + 2; }
+    const g = v.path || tp, gd = Math.hypot(g.x - v.x, g.z - v.z), step = Math.min(gd, speed * dt);
+    if (inside(v.x, v.z, SOLID, 0.3)) stepOut(v);
+    const way = gd > 0.05 ? wayRound(v, Math.atan2(g.x - v.x, g.z - v.z), step, 0.4) : null;
+    if (way === null) { v.st = 'idle'; return direct; }
+    v.x += Math.sin(way) * step; v.z += Math.cos(way) * step; v.y = groundAt(v.x, v.z);
+    v.ry = Math.atan2(-Math.sin(way), -Math.cos(way)); v.st = 'run';
+    return direct;
+  }
+  const prey = id => { const p = players.get(id); return p && p.seen && !p.dead && !p.house ? p : null; };
+  // the mountain lion and the wolves: go for a player who comes close. True while they are at it.
+  function hunt(v, dt) {
+    const t = now(), K = BEASTS[v.kind];
+    let p = prey(v.prey);
+    const dist = q => Math.hypot(q.p[0] - v.x, q.p[2] - v.z);
+    if (v.leap) {                      // in the air: it follows whoever it jumped at
+      const L = v.leap, k = Math.min(1, (t - L.at) / 0.45);
+      if (p) {
+        const d = Math.hypot(p.p[0] - L.x, p.p[2] - L.z) || 1, far = Math.max(0, Math.min(8, d - 0.7)) * k;
+        const nx = L.x + (p.p[0] - L.x) / d * far, nz = L.z + (p.p[2] - L.z) / d * far;
+        if (!inside(nx, nz, SOLID, 0.2)) { v.x = nx; v.z = nz; }
+        v.ry = Math.atan2(v.x - p.p[0], v.z - p.p[2]);
+      }
+      v.y = groundAt(v.x, v.z) + Math.sin(k * Math.PI) * 0.9; v.st = 'leap';
+      if (k < 1) return true;
+      v.leap = null; v.y = groundAt(v.x, v.z);
+      if (p && dist(p) < 2.2) {
+        sendTo(p.id, { t: 'mauled' });
+        v.wary.set(p.id, t + 15); v.prey = null; v.waitUntil = t + 4;
+        return false;
+      }
+      return true;
+    }
+    if (p && dist(p) > K.hunts * 1.6) p = null;
+    if (!p) {
+      let best = K.hunts;
+      for (const q of players.values()) if (prey(q.id) && !(v.wary.get(q.id) > t) && dist(q) <= best) { best = dist(q); p = q; }
+      v.lostAt = t; v.path = null;
+    }
+    v.prey = p ? p.id : null;
+    if (!p) return false;
+    v.target = null;
+    const d = dist(p), high = p.p[1] - groundAt(p.p[0], p.p[2]) > 2.5, reach = v.kind === 'lion' ? 5 : 1.5;
+    const clear = !high && !blocked(v.x, v.z, p.p[0], p.p[2], WALLS, 0);
+    if (clear && d < reach) {
+      v.ry = Math.atan2(v.x - p.p[0], v.z - p.p[2]);
+      if (v.kind === 'lion') { v.leap = { at: t, x: v.x, z: v.z }; v.st = 'leap'; return true; }
+      sendTo(p.id, { t: 'bitten', part: (Math.random() < 0.5 ? 'l' : 'r') + (Math.random() < 0.5 ? 'thigh' : 'shin') });     // half the bites are deadly
+      v.wary.set(p.id, t + 20); v.prey = null; v.runUntil = t + 6;         // one bite, then it makes off
+      const a = Math.atan2(v.x - p.p[0], v.z - p.p[2]);
+      v.target = { x: v.x + Math.sin(a) * 45, z: v.z + Math.cos(a) * 45 };
+      return false;
+    }
+    if (chase(v, p.p[0], p.p[2], K.run, dt) && clear) v.lostAt = t;
+    else if (t - v.lostAt > 12) { v.wary.set(p.id, t + 20); v.prey = null; }           // can't get at them (in the church, say)
+    return true;
+  }
+  function beastTick(v, dt) {
+    const t = now(), K = BEASTS[v.kind];
+    if (K.hunts && t > v.runUntil && hunt(v, dt)) return;
+    if (t < v.runUntil && v.target) { if (Math.hypot(v.target.x - v.x, v.target.z - v.z) < 2) v.runUntil = 0; else { chase(v, v.target.x, v.target.z, K.run, dt); return; } }
+    else if (v.runUntil) { v.runUntil = 0; v.target = null; }
+    if (v.target) { if (walkTo(v, K.walk, dt)) v.waitUntil = t + (v.kind === 'deer' ? rand(4, 20) : rand(2, 8)); return; }
+    v.st = 'idle';
+    if (t < v.waitUntil) return;
+    v.waitUntil = t + 1;                                   // (nowhere to go found: try again soon)
+    if (v.kind === 'deer') {                               // near the others, now and then a little way off
+      for (let k = 0; k < 12; k++) {
+        const a = rand(0, Math.PI * 2), d = Math.random() < 0.15 ? rand(18, 35) : rand(1, 13), x = herd.x + Math.sin(a) * d, z = herd.z + Math.cos(a) * d;
+        if (!inside(x, z, SOLID, 1.2)) { v.target = { x, z }; return; }
+      }
+    } else if (v.kind === 'lion') {                        // slowly towards the deer, and then it prowls round them
+      let near = null, best = Infinity;
+      for (const q of beasts.values()) if (q.kind === 'deer' && !q.dead) { const d = Math.hypot(q.x - v.x, q.z - v.z); if (d < best) { best = d; near = q; } }
+      if (near) {
+        const a = Math.atan2(v.x - near.x, v.z - near.z) + (best < 25 ? rand(-1, 1) : 0);
+        const x = near.x + Math.sin(a) * rand(9, 14), z = near.z + Math.cos(a) * rand(9, 14), d = Math.hypot(x - v.x, z - v.z) || 1, far = Math.min(1, 25 / d);      // (a stretch at a time: they move)
+        v.target = { x: v.x + (x - v.x) * far, z: v.z + (z - v.z) * far };
+        if (best > 25) v.waitUntil = 0;
+      }
+    } else {
+      for (let k = 0; k < 20; k++) {
+        const a = rand(0, Math.PI * 2), d = rand(10, 45), x = v.x + Math.sin(a) * d, z = v.z + Math.cos(a) * d;
+        if (Math.max(Math.abs(x), Math.abs(z)) > 285 || (Math.hypot(x, z) < WOLF_MIN && Math.hypot(x, z) < Math.hypot(v.x, v.z)) || inside(x, z, SOLID, 1.2)) continue;
+        v.target = { x, z }; return;
+      }
+    }
+  }
+  function beastsTick(t) {
+    if (t > herd.moveAt) {                                 // the whole herd drifts about its country
+      if (herd.moveAt) {
+        herd.x = Math.min(DEER_LAND[1] - 20, Math.max(DEER_LAND[0] + 20, herd.x + rand(-35, 35)));
+        herd.z = Math.min(DEER_LAND[3] - 20, Math.max(DEER_LAND[2] + 20, herd.z + rand(-35, 35)));
+      }
+      herd.moveAt = t + rand(60, 120);
+    }
+    for (const v of beasts.values()) {
+      if (!v.dead) beastTick(v, TICK);
+      else if (t - v.diedAt > BODY_STAYS) beasts.delete(v.id);
+    }
+    const live = [...beasts.values()].filter(v => !v.dead && !v.leap);      // they don't stand in one another
+    for (let i = 0; i < live.length; i++) for (let j = 0; j < i; j++) {
+      const v = live[i], w = live[j], dx = v.x - w.x, dz = v.z - w.z, d = Math.hypot(dx, dz);
+      if (d >= 1.9) continue;
+      const push = Math.min(0.03, (1.9 - d) / 2), ux = d > 0.01 ? dx / d : 1, uz = d > 0.01 ? dz / d : 0;
+      for (const [q, k] of [[v, push], [w, -push]]) {
+        const x = q.x + ux * k, z = q.z + uz * k;
+        if (!inside(x, z, SOLID, 0.4)) { q.x = x; q.z = z; q.y = groundAt(x, z); }
+      }
+    }
+    for (let i = beastsBack.length - 1; i >= 0; i--) if (t >= beastsBack[i].at) { spawnBeast(beastsBack[i].kind); beastsBack.splice(i, 1); }
+    broadcast({ t: 'beasts', l: [...beasts.values()].map(v => ({ id: v.id, kind: v.kind, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry), st: v.st })) });
+  }
+
   function tick() {
     const t = now();
+    beastsTick(t);
     for (const n of npcs.values()) {
       if (n.dead) {
         if (t - n.diedAt > 90) {        // the body is gone; any money left on it stays as a bag
@@ -1068,6 +1233,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
             }
           }
         }
+        if (typeof m.target === 'string' && m.target.indexOf('beast:') === 0 && beasts.has(m.target)) beastHit(beasts.get(m.target), m.part, p);
         if (m.k === 'eagle' && typeof m.et === 'number' && (!eagle || Date.now() > eagle.backAt)) {
           eagle = { et: m.et, taken: false, backAt: m.et + eagleWait(m.et) };
         }
@@ -1130,6 +1296,14 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         broadcast({ t: 'eagleTaken', et: eagle.et, by: id });
         return true;
       }
+      case 'pickBeast': {              // a dead animal goes into the satchel
+        const v = beasts.get(m.bid);
+        if (!v || !v.dead || p.dead || Math.hypot(v.x - p.p[0], v.z - p.p[2]) > 4) return true;
+        if (!canHold(p, v.kind)) { tell(p, 'Your satchel is full'); return true; }
+        addItem(p, v.kind, 1); beasts.delete(v.id);
+        sendMe(p); tell(p, `Picked up the ${itemName(v.kind)}`);
+        return true;
+      }
       case 'buy': case 'sell': {
         let merchant = null;
         for (const n of npcs.values()) if (n.role === 'merchant' && !n.dead) merchant = n;
@@ -1151,11 +1325,12 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
           if (!canHold(p, m.item)) { tell(p, 'Your satchel is full'); return true; }
           p.money -= price; addItem(p, m.item, 1);
         } else {
-          if (m.item !== 'eagle') return true;
-          const count = Math.min(p.inv.eagle || 0, Math.max(1, Math.floor(Number(m.count) || 1)));
+          const k = m.item, pays = typeof k === 'string' && Object.prototype.hasOwnProperty.call(SELL, k) ? SELL[k] : 0;
+          if (!pays) return true;
+          const count = Math.min(p.inv[k] || 0, Math.max(1, Math.floor(Number(m.count) || 1)));
           if (!count) return true;
-          p.inv.eagle -= count; if (!p.inv.eagle) delete p.inv.eagle;
-          p.money += count * EAGLE_PRICE;
+          p.inv[k] -= count; if (!p.inv[k]) delete p.inv[k];
+          p.money += count * pays;
         }
         sendMe(p); boardJson = '';
         return true;
