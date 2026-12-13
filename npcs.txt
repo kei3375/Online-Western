@@ -7,6 +7,7 @@ for now let's make 7 generic npcs:
 - they walk around town
 - they all have some basic names displayed over them and one of two genders (use playermodels)
 - they don't have guns nor holsters
+- press E next to them and they say something in chat (a random line from ./assets/npc_texts.txt)
 - each owns from $0 to $35 
 - if you kill them:
     - rdr2 low honor sound plays (./sounds/low.mp3)
@@ -44,6 +45,7 @@ bandits:
 - additionally they drop $[2-50] that can be looted by pressing interact
 - sometimes they shoot people in town (not too often) (includes attacking player on their own as well)
 - if player is out of town they're more likely to be attacked by bandit
+- if a player aims at one from up close (15m), he becomes hostile, but only if he sees them (not from behind his back or through a wall; same for extreme bandits)
 
 extreme bandits:
 - there's 6 of them on map, far from town (150-280m from the middle of town; the regular bandits stay at 60-80m)

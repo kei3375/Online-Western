@@ -48,6 +48,6 @@ Code libraries
   - ws (MIT)                https://github.com/websockets/ws  ·  https://www.npmjs.com/package/ws
 
 Made for this project
-  - The town, terrain, sky, cacti, rocks, barrels, tumbleweeds, eagle, hats, money bag, tent, field glasses and
+  - The town, terrain, sky, cacti, rocks, barrels, tumbleweeds, eagle, hats, money bag, tent, bulletin board, chest, field glasses and
     item icons are built in code (index.html).
-  - assets/man-names.txt and assets/women-names.txt were written for the game.
+  - assets/man-names.txt, assets/women-names.txt and assets/npc_texts.txt were written for the game.

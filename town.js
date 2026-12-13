@@ -11,19 +11,23 @@ const TOWN_R = 45;                    // flat ground around town; beyond it the 
 const SLOTS = 81;                     // 9x9 satchel
 // the merchant's prices
 const SHOP = {
-  hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000, house: 6000,
+  hat_brown: 10, hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000, house: 6000, bandage: 25,
 };
 const HEAL_PRICE = { leg: 75, heart: 200 };   // what the clergyperson asks to stop a bleeding wound
 const isPoncho = k => k === 'poncho' || k === 'poncho_black';
 const HORSE_HP = 100;                 // a body shot takes 34, the head 100
+const WHISTLE = { speed: 9, near: 2.6, giveUp: 8 };      // a whistled horse: m/s, how close it comes (m), and it stops after this long (s) without getting any nearer
 const HORSE_COLOURS = 6;              // coats the game can paint a horse in
 const isHat = k => typeof k === 'string' && k.indexOf('hat_') === 0 && !!SHOP[k];
-const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'house' || isPoncho(k);   // can go on the 1-9 bar
+const USABLE = k => isHat(k) || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'house' || k === 'bandage' || isPoncho(k);   // can go on the 1-9 bar
 const BAR = 9;
 const CHAT_R = 15;                    // chat reaches players within 15 m
+const AIM_R = 15, AIM_TIME = 0.4;      // aim at a bandit this close (m) for this long (s) and he turns on you, if he sees you
+const SIGHT = Math.cos(80 * Math.PI / 180);      // he sees what's within 80 degrees of where he faces
 const SMOKE_R = 50;                   // the gang's fire smokes while no player is this close
-const EAGLE_PRICE = 8;
+const NOTICES = { all: 12, length: 140, x: -5, z: -7.5 };   // the bulletin board: how many notes it holds, and how long they can be
+const EAGLE_PRICE = 25;
 const NPC_COUNT = 7, BANDIT_COUNT = 3, GANG_COUNT = 6
 const GANG_MIN = 150, GANG_MAX = 280;   // the extreme bandits' country, far out in the desert;
 
@@ -39,9 +43,11 @@ const TOWN_BOXES = [
   [-0.7, 0.7, -27.95, -27.65, 0.71], [-0.7, 0.7, -27.65, -27.45, 0.47], [-0.7, 0.7, -27.45, -27.12, 0.24], [-1.5, 1.5, -39.39, -37.55, 1.08],
   [-0.35, 0.35, -38.3, -37.55, 2.3],
   [-3.68, -2.92, 8.12, 8.88, 1], [-3.98, -3.22, 9.02, 9.78, 1], [3.22, 3.98, 1.82, 2.58, 1],       // barrels
+  [-5.2, -4.8, -8.75, -6.25, 2.5],                                                                   // bulletin board
   [50.67, 51.39, -26.32, -25.6, 50], [14.53, 15.33, 48.22, 49.03, 50], [26.78, 27.47, 38.16, 38.85, 50], // cacti
   [-32.87, -32.11, -13.53, -12.77, 50], [33.74, 34.42, 11.55, 12.23, 50],
 ];
+const CHURCH = [-3.6, 3.6, -39.6, -27.1, 10.1];                                                      // all of it, steps included: nobody who walks around goes in
 const PORCHES = TOWN_BOXES.filter(b => b[4] <= 0.5);
 const STORE_SPOT = { x: 5.3, z: 10 };        // on the general store's porch, by the door
 const STORE_FRONT = { x: 2.2, z: 10 };       // in the street just in front of it
@@ -90,7 +96,7 @@ const houseY = h => Math.max(...plotPoints(h).map(q => terrainHeight(q[0], q[1])
 const eagleWait = when => 25000 + (Math.imul(Math.floor(when / 7) | 0, 2654435761) >>> 0) % 35001;
 
 const ITEM_NAMES = {
-  eagle: 'bald eagle', glasses: 'field glasses', compass: 'compass', tent: 'tent', house: 'house', hat_white: 'white hat', hat_red: 'red hat',
+  eagle: 'bald eagle', glasses: 'field glasses', compass: 'compass', tent: 'tent', house: 'house', bandage: 'bandage', hat_brown: 'brown hat', hat_white: 'white hat', hat_red: 'red hat',
   hat_black: 'black hat', hat_blue: 'blue hat', hat_green: 'green hat', hat_purple: 'purple hat', hat_pink: 'pink hat', hat_rainbow: 'rainbow hat', poncho: 'poncho', poncho_black: 'black poncho',
 };
 const itemName = k => ITEM_NAMES[k] || k;
@@ -138,13 +144,20 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     joe: readNames(path.join(root, 'assets', 'man-names.txt'), ['Tex', 'Slim', 'Dusty', 'Hank']),
     erika: readNames(path.join(root, 'assets', 'women-names.txt'), ['Annie', 'Belle', 'Pearl', 'Ruby']),
   };
+  // what the townsfolk say, one line each; read anew every time, so the file can be edited while the server runs
+  function readSayings() {
+    try {
+      return fs.readFileSync(path.join(root, 'assets', 'npc_texts.txt'), 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).map(s => s.trim().slice(0, 200)).filter(Boolean);
+    } catch (e) { return ['Howdy.']; }
+  }
   const players = new Map();          // id -> player
   const npcs = new Map();             // 'npc:N' -> npc
   const loots = new Map();            // money left on the ground: 'p:<player>' (a body) or 'bag:N' (a dropped bag, money or an item)
   const tents = new Map();            // 'tent:N' -> a player's tent, where they wake up
   const horses = new Map();           // 'horse:N' -> a player's horse (one each): stands where it was left, anyone can ride it
   const houses = new Map();           // 'house:N' -> a player's house (one each); stands on while its owner is away
-  let BOXES = TOWN_BOXES, WALLS = TOWN_BOXES.filter(b => b[4] > 0.5);   // what NPCs walk around / what stops bullets, houses included
+  let BOXES = TOWN_BOXES.concat([CHURCH]), WALLS = TOWN_BOXES.filter(b => b[4] > 0.5);   // what NPCs walk around / what stops bullets, houses included
+  let SOLID = WALLS.concat([CHURCH]);     // what no NPC can walk into: the walls, the whole church and the houses' plots (porches they can step onto)
   const respawns = [];                // { role, at }
   let gangDeathAt = null, gangBackAt = 0, gangFewSince = 0;   // where the last gang member fell; when the next gang rides in
   let seq = 0, eagle = null, boardJson = '', lootsDirty = true;
@@ -153,12 +166,19 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   // Each browser has a secret UUID; what its player owns is kept under it. The UUID is never sent to other
   // players: they only see the id of the current visit (p.id), which also marks whose tent or horse it is.
   const profiles = new Map();         // uid -> { name, kind, money, kills, inv, bar, hat, poncho, tent, horse, house, spawnAt, seen }
+  let notices = [];                   // { n, uid, owner, name, text, at }: newest first; saved with the players
   let savedJson = '', saving = false;
   if (saveFile && fs.existsSync(saveFile)) {
     try {
       savedJson = fs.readFileSync(saveFile, 'utf8');
       const all = JSON.parse(savedJson);
       for (const uid of Object.keys(all)) if (isUid(uid)) profiles.set(uid, all[uid]);
+      // saved before the brown hat was an item (no hat meant the brown one): they get theirs, once
+      for (const f of profiles.values()) if (!f.brownHat) {
+        f.brownHat = true; f.inv = f.inv || {}; f.inv.hat_brown = (f.inv.hat_brown || 0) + 1;
+        if (!f.hat) f.hat = 'hat_brown';
+      }
+      if (Array.isArray(all.notices)) notices = all.notices.map(v => ({ n: ++seq, uid: v.uid, owner: null, name: v.name, text: v.text, at: v.at }));
     } catch (e) {                     // never overwrite a file we couldn't read: put it aside
       console.error('Could not read the saved players:', e.message);
       savedJson = '';
@@ -166,7 +186,8 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     }
   }
   const packTent = v => ({ x: r3(v.x), z: r3(v.z), ry: r3(v.ry) });
-  const packHouse = v => ({ x: r3(v.x), z: r3(v.z), ry: r3(v.ry), guests: v.guests.map(g => ({ uid: g.uid, name: g.name, spawn: g.spawn })) });
+  const packHouse = v => ({ x: r3(v.x), z: r3(v.z), ry: r3(v.ry), guests: v.guests.map(g => ({ uid: g.uid, name: g.name, spawn: g.spawn })),
+    chest: { money: v.chest.money, items: Object.assign({}, v.chest.items) } });
   const packHorse = v => ({ x: r3(v.x), z: r3(v.z), ry: r3(v.ry), c: v.c, hp: v.hp });
   function remember(p) {
     if (!p.uid) return;
@@ -175,7 +196,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     for (const v of tents.values()) if (v.owner === p.id) tent = packTent(v);
     for (const v of horses.values()) if (v.owner === p.id && !v.dead) horse = packHorse(v);
     profiles.set(p.uid, { name: p.name, kind: p.kind, money: p.money, kills: p.kills, inv: Object.assign({}, p.inv), bar: p.bar.slice(),
-      hat: p.hat, poncho: p.poncho, tent, horse, house, spawnAt: p.spawnAt, seen: Math.floor(now()) });
+      hat: p.hat, brownHat: true, poncho: p.poncho, tent, horse, house, spawnAt: p.spawnAt, seen: Math.floor(now()) });
   }
   // the owner is away: their tent or horse changed (null: it's gone for good)
   function rememberAway(v, what, value) {
@@ -188,10 +209,11 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     for (const v of houses.values()) { const f = v.uid && profiles.get(v.uid); if (f) f.house = packHouse(v); }
     const all = {};
     for (const [uid, f] of profiles) {
-      const empty = !f.money && !f.kills && !f.tent && !f.horse && !f.house && !Object.keys(f.inv).length;
-      if (empty && now() - f.seen > 30 * 86400) { profiles.delete(uid); continue; }         // looked in once, owns nothing
+      const empty = !f.money && !f.kills && !f.tent && !f.horse && !f.house && !Object.keys(f.inv).some(k => k !== 'hat_brown');
+      if (empty && now() - f.seen > 30 * 86400) { profiles.delete(uid); continue; }         // looked in once, owns nothing but the hat they came with
       all[uid] = f;
     }
+    if (notices.length) all.notices = notices.map(v => ({ uid: v.uid, name: v.name, text: v.text, at: v.at }));
     return JSON.stringify(all);
   }
   function save() {                    // written next to the file first, so a crash can't leave half of it
@@ -245,7 +267,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   function player(id, uid) {
     let p = players.get(id);
     if (!p) {
-      p = { id, name: '', money: 0, kills: 0, inv: {}, bar: [null, null, null, null, null, null, null, null, null], hat: null, poncho: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0,
+      p = { id, name: '', money: 0, kills: 0, inv: { hat_brown: 1 }, bar: [null, null, null, null, null, null, null, null, null], hat: 'hat_brown', poncho: null, p: [0, 0, 0], dead: false, seen: false, lastShot: 0, lastChat: 0, lastPin: 0,
         uid: uid || null, kind: 'joe', house: null, spawnAt: null };   // house: the one they're inside; spawnAt: whose house they chose to wake up in
       const f = uid && profiles.get(uid);
       if (f) {
@@ -260,6 +282,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
       for (const v of horses.values()) if (v.owner === id) v.goneAt = 0;
       sendTo(id, { t: 'horses', l: horseList() });
       sendTo(id, { t: 'houses', l: houseList(p) });
+      sendTo(id, { t: 'notices', l: noticeList(p) });
       if (eagle && eagle.taken && Date.now() < eagle.backAt) sendTo(id, { t: 'eagleTaken', et: eagle.et });
       boardJson = '';                  // resend the board so the newcomer gets it
     }
@@ -321,10 +344,16 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   }
   const sendTents = () => broadcast({ t: 'tents', l: tentList() });
 
+  // ---------- the bulletin board ----------
+  const wrote = (p, v) => (v.uid ? v.uid === p.uid : v.owner === p.id);
+  const noticeList = p => notices.map(v => ({ n: v.n, name: v.name, text: v.text, at: v.at, mine: wrote(p, v) }));
+  const sendNotices = () => { for (const p of players.values()) sendTo(p.id, { t: 'notices', l: noticeList(p) }); };
+
   // ---------- houses ----------
   // Only the owner and the guests they allow can go in. Guests are kept by UUID, which the owner never sees: they get a number (g) instead.
   const ownsHouse = (p, v) => (v.uid ? v.uid === p.uid : v.owner === p.id);
   const guestOf = (p, v) => (p.uid ? v.guests.find(g => g.uid === p.uid) : undefined);
+  const maySleep = (p, v) => { const g = guestOf(p, v); return ownsHouse(p, v) || !!(g && g.spawn); };       // wake up there, and use the chest
   const mayEnter = (p, v) => ownsHouse(p, v) || !!guestOf(p, v);
   // where someone wakes up (when they have no tent): the house they chose as a guest, or else their own
   function homeOf(p) {
@@ -340,6 +369,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     for (const v of houses.values()) {
       const mine = ownsHouse(p, v), g = guestOf(p, v);
       const h = { id: v.id, name: v.name, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry), mine, can: mine || !!g, sleep: mine || !!(g && g.spawn), home: v === home, in: p.house === v.id };
+      if (h.sleep) h.chest = v.chest;    // seen and used by the owner and the guests who may wake up there
       if (mine) h.guests = v.guests.map(q => {
         let on = null;
         for (const o of players.values()) if (o.uid === q.uid) on = o.id;
@@ -352,18 +382,20 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   const sendHouses = () => { for (const p of players.values()) sendTo(p.id, { t: 'houses', l: houseList(p) }); };
   function builtUp() {                 // walls changed: NPCs walk round the plots, bullets stop at the walls
     const box = (b, v) => { const a = [b[0], b[1], b[2], b[3], v.y + 8.7]; a.house = v; return a; };
-    BOXES = TOWN_BOXES.concat([...houses.values()].map(v => box(HOUSE.plot, v)));
+    BOXES = TOWN_BOXES.concat([CHURCH], [...houses.values()].map(v => box(HOUSE.plot, v)));
     WALLS = TOWN_BOXES.filter(b => b[4] > 0.5).concat([...houses.values()].map(v => box(HOUSE.walls, v)));
+    SOLID = TOWN_BOXES.filter(b => b[4] > 0.5).concat([CHURCH], [...houses.values()].map(v => box(HOUSE.plot, v)));
   }
   function addHouse(v) {
     v.id = 'house:' + (++seq); v.y = houseY(v);
+    if (!v.chest) v.chest = { money: 0, items: {} };
     for (const g of v.guests) g.g = ++seq;
     houses.set(v.id, v); builtUp();
     for (const n of npcs.values()) {   // anyone standing on the plot steps aside
       const [lx, lz] = toHouse(v, n.x, n.z);
       if (Math.abs(lx) > 5.4 || Math.abs(lz) > 6.3) continue;
       const at = fromHouse(v, lx < 0 ? -6.2 : 6.2, lz);
-      n.x = at[0]; n.z = at[1]; n.y = groundAt(n.x, n.z); n.target = null;
+      n.x = at[0]; n.z = at[1]; stepOut(n); n.y = groundAt(n.x, n.z); n.target = null;
     }
     return v;
   }
@@ -404,7 +436,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     return [x, v.y + HOUSE.floor, z];
   }
   for (const [uid, f] of profiles) if (f.house) {      // the houses that stood when the server stopped
-    addHouse({ owner: null, uid, name: f.name, x: f.house.x, z: f.house.z, ry: f.house.ry, guests: (f.house.guests || []).map(g => Object.assign({}, g)) });
+    addHouse({ owner: null, uid, name: f.name, x: f.house.x, z: f.house.z, ry: f.house.ry, guests: (f.house.guests || []).map(g => Object.assign({}, g)), chest: f.house.chest });
   }
 
   // ---------- horses ----------
@@ -412,14 +444,34 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   // place it under them. The list below is sent whenever a horse is bought, mounted, left, shot dead or taken away.
   function horseList() {
     const l = [];
-    for (const v of horses.values()) l.push({ id: v.id, owner: v.owner, name: v.name, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry), c: v.c, rider: v.rider, dead: v.dead });
+    for (const v of horses.values()) l.push({ id: v.id, owner: v.owner, name: v.name, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry), c: v.c, rider: v.rider, pass: v.pass || null, dead: v.dead });
     return l;
   }
   const sendHorses = () => broadcast({ t: 'horses', l: horseList() });
   function getOff(v, at, ry) {                      // the rider gets off: the horse stays where they left it
     if (at) { v.x = at[0]; v.y = at[1]; v.z = at[2]; }
     if (typeof ry === 'number' && isFinite(ry)) v.ry = ry;
-    v.rider = null;
+    v.rider = null; v.pass = null;                  // whoever sat behind gets off too
+  }
+  // a whistled horse runs to its owner, wherever they are by now (v.come: { best, at, target, repath })
+  function horseTick(v, dt) {
+    const c = v.come, t = now(), p = players.get(v.owner);
+    if (!p || p.dead || v.dead || v.rider) { v.come = null; return; }
+    const h = houses.get(p.house);
+    const [tx, tz] = h ? fromHouse(h, 0, 7.5) : [p.p[0], p.p[2]], d = Math.hypot(tx - v.x, tz - v.z);      // (indoors: it waits at the door)
+    if (d < c.best - 0.5) { c.best = d; c.at = t; }
+    if (d < WHISTLE.near || t - c.at > WHISTLE.giveUp) { v.come = null; return; }
+    const tp = { x: tx, z: tz };
+    if (walkable(v, tx, tz, SOLID)) c.target = null;
+    else if (!c.target || t > c.repath || Math.hypot(c.target.x - v.x, c.target.z - v.z) < 1) { c.target = detourTarget(v, tp) || tp; c.repath = t + 2; }
+    const g = c.target || tp, gd = Math.hypot(g.x - v.x, g.z - v.z);
+    const step = Math.min(gd, dt * Math.min(WHISTLE.speed, 2 + d * 0.9));          // slows down as it gets there
+    const way = wayRound(v, Math.atan2(g.x - v.x, g.z - v.z), step, 0.5);
+    if (way === null) { if (inside(v.x, v.z, SOLID, 0.5)) stepOut(v); return; }
+    v.x += Math.sin(way) * step; v.z += Math.cos(way) * step; v.y = groundAt(v.x, v.z);
+    const ry = Math.atan2(-Math.sin(way), -Math.cos(way)), turn = Math.atan2(Math.sin(ry - v.ry), Math.cos(ry - v.ry));
+    v.ry += Math.max(-6 * dt, Math.min(6 * dt, turn));
+    broadcast({ t: 'horseAt', hid: v.id, p: [r3(v.x), r3(v.y), r3(v.z)], ry: r3(v.ry) });
   }
   // a spot in the street in front of the general store for a newly bought horse, clear of walls and other horses
   function horseSpot() {
@@ -456,7 +508,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     const at = role === 'bandit' ? clearSpot(65, 80) : role === 'extreme' ? gangSpot() : clearSpot(30, 38);
     const n = {
       id: 'npc:' + (++seq), role, kind, name, x: at.x, z: at.z, y: groundAt(at.x, at.z), ry: 0,
-      st: 'idle', ts: 1, eq: false, aimT: 0, recoil: 0, aimYaw: 0, hat: null,
+      st: 'idle', ts: 1, eq: false, aimT: 0, recoil: 0, aimYaw: 0, hat: 'hat_brown',
       target: null, waitUntil: now() + rand(0, 3), fleeUntil: 0,
       dead: false, diedAt: 0, bleedOuts: [], noRunUntil: 0, legsBadUntil: 0, thigh: false, noShootUntil: 0,
       attacker: null, money: 0, loot: 0, bounty: 0,
@@ -481,13 +533,26 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   for (let i = 0; i < BANDIT_COUNT; i++) spawn('bandit');
   spawnGang();
 
+  // can they walk straight there? Round town the porches are avoided too, unless they're on one already; from right beside a wall a narrower path will do
+  function walkable(n, x, z, boxes) {
+    if (boxes === BOXES && inside(n.x, n.z, BOXES, 0.3)) boxes = SOLID;
+    return !blocked(n.x, n.z, x, z, boxes, inside(n.x, n.z, boxes, 0.7) ? 0.3 : 0.7);
+  }
+  // whoever is inside something solid is put just outside it
+  function stepOut(n) {
+    if (!inside(n.x, n.z, SOLID, 0.3)) return;
+    for (let r = 0.5; r < 20; r += 0.5) for (let k = 0; k < 16; k++) {
+      const x = n.x + Math.sin(k * Math.PI / 8) * r, z = n.z + Math.cos(k * Math.PI / 8) * r;
+      if (!inside(x, z, SOLID, 0.6)) { n.x = x; n.z = z; n.y = groundAt(x, z); return; }
+    }
+  }
   // where to wander next: a clear spot in town reachable in a straight line
   function wanderTarget(n) {
     for (let k = 0; k < 30; k++) {
       const a = rand(0, Math.PI * 2), r = rand(3, 32);
       const x = Math.sin(a) * r, z = Math.cos(a) * r;
       if (inside(x, z, BOXES, 1.0)) continue;
-      if (blocked(n.x, n.z, x, z, BOXES, 0.7)) continue;
+      if (!walkable(n, x, z, BOXES)) continue;
       return { x, z };
     }
     return null;
@@ -498,7 +563,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     for (let k = 0; k < 25; k++) {
       const a = rand(0, Math.PI * 2), r = rand(5, 38);
       const x = Math.sin(a) * r, z = Math.cos(a) * r;
-      if (inside(x, z, BOXES, 1.0) || blocked(n.x, n.z, x, z, BOXES, 0.7)) continue;
+      if (inside(x, z, BOXES, 1.0) || !walkable(n, x, z, BOXES)) continue;
       const d = Math.hypot(x - fromX, z - fromZ);
       if (d > bestD) { bestD = d; best = { x, z }; }
     }
@@ -511,6 +576,17 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     if (n.role === 'merchant') n.atStore = false;
   }
 
+  // the heading for the next step: straight on, or along whatever is in the way, keeping to the side already taken (null: stuck)
+  function wayRound(n, want, step, pad) {
+    const side = n.side || 1;
+    for (const off of [0, 0.4, 0.8, 1.2, 1.6, 2, -0.4, -0.8, -1.2, -1.6, -2]) {
+      const a = want + off * side;
+      if (inside(n.x + Math.sin(a) * step, n.z + Math.cos(a) * step, SOLID, pad)) continue;
+      if (off < 0) n.side = -side;
+      return a;
+    }
+    return null;
+  }
   function walkTo(n, speedWanted, dt) {
     const t = now();
     let speed = speedWanted;
@@ -519,10 +595,14 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     else if (t < n.noRunUntil) speed = Math.min(speed, 1.5);
     const dx = n.target.x - n.x, dz = n.target.z - n.z, d = Math.hypot(dx, dz);
     if (d < 0.15) { n.target = null; return true; }
-    const step = Math.min(d, speed * dt);
-    n.x += dx / d * step; n.z += dz / d * step;
+    const step = Math.min(d, speed * dt), want = Math.atan2(dx, dz);
+    stepOut(n);
+    const side = n.side || 1, way = wayRound(n, want, step, 0.35);
+    n.stuck = way === want ? 0 : (n.stuck || 0) + dt;
+    if (way === null || n.stuck > 8) { n.stuck = 0; n.side = -side; n.target = null; return true; }       // no way through: think of somewhere else to go
+    n.x += Math.sin(way) * step; n.z += Math.cos(way) * step;
     n.y = groundAt(n.x, n.z);
-    const ry = Math.atan2(-dx, -dz);
+    const ry = Math.atan2(-Math.sin(way), -Math.cos(way));
     if (isBandit(n) && n.lastRy !== undefined) {
       let turn = Math.abs(ry - n.lastRy) % (Math.PI * 2); if (turn > Math.PI) turn = Math.PI * 2 - turn;
       if (turn > 0.6) n.calmUntil = t + 2.5;        // a sharp change of direction: no sprinting for a bit
@@ -613,7 +693,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         const a = Math.atan2(b.x, b.z) + rand(-0.35, 0.35), r = rand(GANG_MIN + 5, GANG_MAX - 5);
         x = Math.sin(a) * r; z = Math.cos(a) * r;
       }
-      if (inGangLand(x, z)) return { x, z };
+      if (inGangLand(x, z) && !inside(x, z, SOLID, 1)) return { x, z };
     }
     return null;
   }
@@ -631,7 +711,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     const survivors = [...npcs.values()].filter(n => n.role === 'extreme' && !n.dead);
     for (let i = survivors.length; i < GANG_COUNT; i++) {
       const n = spawn('extreme'), a = rand(0, Math.PI * 2), d = i === survivors.length ? 0 : rand(5, 25);
-      n.x = camp.x + Math.sin(a) * d; n.z = camp.z + Math.cos(a) * d; n.y = groundAt(n.x, n.z);
+      n.x = camp.x + Math.sin(a) * d; n.z = camp.z + Math.cos(a) * d; stepOut(n); n.y = groundAt(n.x, n.z);
     }
     for (const n of survivors) if (n.mode !== 'hunt') { n.mode = 'roam'; n.target = { x: camp.x + rand(-8, 8), z: camp.z + rand(-8, 8) }; }
     gangDeathAt = null; gangBackAt = 0; gangFewSince = 0;
@@ -660,6 +740,17 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     const n = npcs.get(tg.id);
     return n && !n.dead ? { x: n.x, y: n.y, z: n.z } : null;
   }
+  // somewhere round the edge of town a bandit can walk straight to (or the first leg of the way there)
+  function outskirts(b, rMin, rMax) {
+    let out = null;
+    for (let k = 0; k < 40; k++) {
+      const a = k < 15 ? Math.atan2(b.x, b.z) + rand(-0.8, 0.8) : rand(0, Math.PI * 2), r = rand(rMin, rMax), x = Math.sin(a) * r, z = Math.cos(a) * r;
+      if (inside(x, z, SOLID, 1)) continue;
+      out = out || { x, z };
+      if (walkable(b, x, z, SOLID)) return { x, z };
+    }
+    return (out && detourTarget(b, out)) || out;
+  }
   // A point beside whatever is in the way: reachable in a straight line, as close to the target as possible
   function detourTarget(b, tp) {
     const base = Math.atan2(tp.x - b.x, tp.z - b.z);
@@ -667,8 +758,8 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     for (const off of [0.5, -0.5, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8]) {
       for (const r of [6, 10, 14]) {
         const x = b.x + Math.sin(base + off) * r, z = b.z + Math.cos(base + off) * r;
-        if (inside(x, z, BOXES, 1.0) || blocked(b.x, b.z, x, z, BOXES, 0.7)) continue;
-        const score = Math.hypot(tp.x - x, tp.z - z) + (blocked(x, z, tp.x, tp.z, BOXES, 0.7) ? 8 : 0);
+        if (inside(x, z, SOLID, 1.0) || !walkable(b, x, z, SOLID)) continue;
+        const score = Math.hypot(tp.x - x, tp.z - z) + (blocked(x, z, tp.x, tp.z, SOLID, 0.7) ? 8 : 0);
         if (score < bestScore) { bestScore = score; best = { x, z }; }
       }
     }
@@ -676,7 +767,23 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
   }
   function huntFor(b, tg) {
     if (b.dead) return;
-    b.mode = 'hunt'; b.prey = tg; b.standing = false; b.detour = false; b.shotsLeft = Math.floor(rand(2, 5)); b.nextShot = now() + rand(0.9, 1.4);
+    b.mode = 'hunt'; b.sawAt = now(); b.prey = tg; b.standing = false; b.detour = false; b.shotsLeft = Math.floor(rand(2, 5)); b.nextShot = now() + rand(0.9, 1.4);
+  }
+  // the bandit close by someone is holding their gun on, if any (and if he sees them: in front of him, nothing in between)
+  function aimedAt(p, m) {
+    if (!m.eq || !(m.aimT > 0.7) || p.dead || p.house || !isFinite(m.yaw) || !isFinite(m.pitch)) return null;
+    const dx = -Math.sin(m.yaw), dz = -Math.cos(m.yaw);
+    let best = null, bestD = AIM_R;
+    for (const b of npcs.values()) {
+      if (!isBandit(b) || b.dead) continue;
+      const bx = b.x - p.p[0], bz = b.z - p.p[2], d = Math.hypot(bx, bz);
+      if (d > bestD || bx * dx + bz * dz <= 0 || Math.abs(bx * dz - bz * dx) > 0.9) continue;
+      if (Math.abs(p.p[1] + 1.6 + Math.tan(m.pitch) * d - (b.y + 1)) > 1.4) continue;        // over his head, or at the ground
+      if (d > 0.5 && (bx * Math.sin(b.ry) + bz * Math.cos(b.ry)) / d < SIGHT) continue;       // behind his back
+      if (blocked(p.p[0], p.p[2], b.x, b.z, WALLS, 0)) continue;
+      best = b; bestD = d;
+    }
+    return best;
   }
   function chooseRaid(b) {
     // players out in the open are much more likely to be picked than folk in town
@@ -749,10 +856,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         const tg = chooseRaid(b);
         if (tg && Math.random() < 0.6) { huntFor(b, tg); return; }
       }
-      if (!b.target && t > b.waitUntil) {
-        const a = rand(0, Math.PI * 2), r = rand(60, 80);
-        b.target = { x: Math.sin(a) * r, z: Math.cos(a) * r };
-      }
+      if (!b.target && t > b.waitUntil) b.target = outskirts(b, 60, 80);
       if (b.target) { if (walkTo(b, 1.4, dt)) b.waitUntil = t + rand(3, 10); } else { b.st = 'idle'; b.ts = 1; }
       return;
     }
@@ -761,13 +865,15 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
       if (!tp || (b.role === 'extreme' && Math.hypot(tp.x, tp.z) < GANG_MIN - 50)) { b.mode = 'retreat'; b.target = null; return; }
       const d = Math.hypot(tp.x - b.x, tp.z - b.z);
       const clear = !blocked(b.x, b.z, tp.x, tp.z, WALLS, 0.1);
+      if (clear) b.sawAt = t;
+      else if (t - b.sawAt > 30) { b.mode = 'retreat'; b.target = null; b.standing = false; return; }      // can't get at them (in the church, say): gives up
       b.eq = d < (b.role === 'extreme' ? 60 : 35);
       // stand and shoot within 18 m; once standing, only move again when they get past 24 m (no stop-start dance)
       const inRange = clear && d <= (b.standing ? 24 : 18);
       if (!inRange) {                  // close in (around buildings if they're in the way)
         b.standing = false;
         b.aimT = Math.max(0, b.aimT - dt * 3);
-        const direct = !blocked(b.x, b.z, tp.x, tp.z, BOXES, 0.7);
+        const direct = walkable(b, tp.x, tp.z, SOLID);
         if (direct) {                  // straight at them, following as they move
           if (b.detour || !b.target || Math.hypot(b.target.x - tp.x, b.target.z - tp.z) > 2) { b.target = { x: tp.x, z: tp.z }; b.detour = false; }
         } else if (!b.detour || !b.target || t > (b.repath || 0)) {   // pick one way round the building and stick to it
@@ -797,14 +903,14 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     }
     // retreat: back out of town, gun away after a bit
     if (!b.target) {
-      const a = Math.atan2(b.x, b.z), r = b.role === 'extreme' ? rand(GANG_MIN + 10, GANG_MAX - 10) : rand(65, 80);
-      b.target = (b.role === 'extreme' && gangWander(b)) || { x: Math.sin(a) * r, z: Math.cos(a) * r };
-      b.holsterAt = t + 2;
+      b.target = b.role === 'extreme' ? gangWander(b) || outskirts(b, GANG_MIN + 10, GANG_MAX - 10) : outskirts(b, 65, 80);
+      if (!b.leaving) { b.leaving = true; b.holsterAt = t + 2; }
     }
     if (t > (b.holsterAt || 0)) b.eq = false;
     b.aimT = Math.max(0, b.aimT - dt * 3);
     const hurt = t - (b.hitAt || 0) < 6;
-    if (walkTo(b, hurt ? 4.2 : 1.4, dt)) { b.mode = 'roam'; b.eq = false; b.waitUntil = t + rand(3, 8); }
+    const away = b.role === 'extreme' ? GANG_MIN : 58;
+    if (b.target && walkTo(b, hurt ? 4.2 : 1.4, dt) && Math.hypot(b.x, b.z) > away) { b.mode = 'roam'; b.leaving = false; b.eq = false; b.waitUntil = t + rand(3, 8); }
   }
 
   // ---------- townsfolk + merchant ----------
@@ -828,6 +934,12 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
       }
       return;
     }
+    if (t < (n.talkUntil || 0)) {          // someone is talking to them: they stop and face them
+      const q = players.get(n.talkTo);
+      if (q) n.ry = Math.atan2(n.x - q.p[0], n.z - q.p[2]);
+      n.st = 'idle'; n.ts = 1;
+      return;
+    }
     if (n.target) { if (walkTo(n, 1.4, dt)) n.waitUntil = t + rand(2, 9); return; }
     n.st = 'idle'; n.ts = 1;
     if (t > n.waitUntil) n.target = wanderTarget(n);
@@ -848,6 +960,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
       if (loss >= 1) { npcDie(n); continue; }
       if (isBandit(n)) banditTick(n, TICK); else folkTick(n, TICK);
     }
+    for (const v of horses.values()) if (v.come) horseTick(v, TICK);
     if (gangBackAt && t >= gangBackAt) spawnGang();
     else if (gangDeathAt) checkGang();               // a straggler may wander off later
     for (let i = respawns.length - 1; i >= 0; i--) if (t >= respawns[i].at) { spawn(respawns[i].role); respawns.splice(i, 1); }
@@ -886,7 +999,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         id: n.id, nm: n.name, tg: n.tag, r: n.role, g: n.kind, hat: n.hat, pon: n.pon || 0,
         p: [r3(n.x), r3(n.y), r3(n.z)], ry: r3(n.ry), yaw: r3(n.ry), pitch: 0,
         st: n.st, ts: r3(n.ts), eq: n.eq, aimT: r3(n.aimT), recoil: r3(n.recoil || 0), reloadT: 0,
-        dead: n.dead, loot: n.dead ? n.loot : 0,
+        dead: n.dead, loot: n.dead ? n.loot : 0, bl: !n.dead && n.bleedOuts.length ? 1 : undefined,      // bl: leaves a trail of blood
       });
     }
     broadcast({ t: 'npcs', l, smoke });
@@ -916,11 +1029,20 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         if (m.g === 'joe' || m.g === 'erika') p.kind = m.g;
         const wasDead = p.dead;
         p.dead = !!m.dead;
+        for (const v of horses.values()) if (v.pass === id && (p.dead || (!m.mt && t - v.passAt > 1.5))) { v.pass = null; sendHorses(); }
         for (const v of horses.values()) if (v.rider === id) {
           if (p.dead || (!m.mt && t - v.mountedAt > 1.5)) { getOff(v); sendHorses(); }   // died in the saddle (or the client says it got off; not a state sent before it knew)
           else { v.x = p.p[0]; v.y = p.p[1]; v.z = p.p[2]; if (typeof m.ry === 'number' && isFinite(m.ry)) v.ry = m.ry; }
         }
         p.seen = true;
+        const b = aimedAt(p, m);
+        if (!b) p.aimAt = null;
+        else if (p.aimAt !== b.id) { p.aimAt = b.id; p.aimSince = t; }
+        else if (t - p.aimSince > AIM_TIME && !(b.mode === 'hunt' && b.prey && b.prey.type === 'player')) {      // (already fighting a player: he sticks with them)
+          const tg = { type: 'player', id };
+          huntFor(b, tg);
+          if (b.role === 'extreme') gangAlert(b, tg);
+        }
         const hs = houses.get(p.house);
         if (hs && Math.hypot(p.p[0] - hs.x, p.p[2] - hs.z) > 12) p.house = null;
         const body = loots.get('p:' + id);
@@ -937,7 +1059,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
           if (v && !v.dead) {
             v.hp -= m.part === 'head' ? 100 : 34;
             if (v.hp <= 0) {
-              v.dead = true; v.diedAt = t; v.rider = null;
+              v.dead = true; v.diedAt = t; v.rider = null; v.pass = null;
               rememberAway(v, 'horse', null);
               const o = players.get(v.owner);
               if (o && o.id !== id) tell(o, `${p.name || 'Someone'} shot your horse dead`);
@@ -1030,7 +1152,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
           p.money -= price; addItem(p, m.item, 1);
         } else {
           if (m.item !== 'eagle') return true;
-          const count = Math.min(p.inv.eagle || 0, Math.max(1, Math.floor(Number(m.n) || 1)));
+          const count = Math.min(p.inv.eagle || 0, Math.max(1, Math.floor(Number(m.count) || 1)));
           if (!count) return true;
           p.inv.eagle -= count; if (!p.inv.eagle) delete p.inv.eagle;
           p.money += count * EAGLE_PRICE;
@@ -1050,6 +1172,15 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         p.money -= price; sendMe(p); boardJson = '';
         sendTo(id, { t: 'healed', need: m.need });
         say('There. Go in peace.');
+        return true;
+      }
+      case 'talk': {                   // E next to one of the townsfolk: they say something, heard like any chat
+        const n = npcs.get(m.npc);
+        if (!n || n.dead || n.role !== 'civ' || p.dead || t < n.fleeUntil || t - (n.saidAt || 0) < 1.5 || Math.hypot(n.x - p.p[0], n.z - p.p[2]) > 4) return true;
+        const lines = readSayings(), fresh = lines.filter(v => v !== n.said);
+        if (!lines.length) return true;
+        n.said = pick(fresh.length ? fresh : lines); n.saidAt = t; n.talkUntil = t + 4; n.talkTo = id;
+        for (const q of players.values()) if (q === p || Math.hypot(q.p[0] - n.x, q.p[2] - n.z) <= CHAT_R) sendTo(q.id, { t: 'chat', name: n.name, text: n.said, from: n.id });
         return true;
       }
       case 'give': {
@@ -1093,7 +1224,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
       case 'drop': {                   // leave an item on the ground, in a bag anyone can pick up
         const item = m.item, have = typeof item === 'string' ? (p.inv[item] || 0) : 0;
         if (!have || p.dead) return true;
-        const n = Math.min(have, Math.max(1, Math.floor(Number(m.n) || 1)));
+        const n = Math.min(have, Math.max(1, Math.floor(Number(m.count) || 1)));
         p.inv[item] -= n; if (!p.inv[item]) delete p.inv[item];
         const at = dropSpot(p, m.ry);          // just in front of them
         dropItem(at[0], at[1], at[2], item, n);
@@ -1112,12 +1243,18 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         return true;
       }
       case 'use': {                    // pitch a tent (at: just in front of them): they wake up there until it is torn down
+        if (m.item === 'bandage') {    // the browser knows its player's wounds: it only asks when one can take a bandage
+          if (!(p.inv.bandage > 0) || p.dead) return true;
+          p.inv.bandage--; if (!p.inv.bandage) delete p.inv.bandage;
+          sendMe(p); sendTo(id, { t: 'bandaged' });
+          return true;
+        }
         if (m.item === 'house' && p.inv.house > 0 && !p.dead && !p.house) { buildHouse(p, m); return true; }
         if (m.item !== 'tent' || !(p.inv.tent > 0) || p.dead || p.house) return true;
         let x = p.p[0], z = p.p[2];
         if (Array.isArray(m.at) && m.at.length === 2 && m.at.every(v => typeof v === 'number' && isFinite(v)) &&
             Math.hypot(m.at[0] - x, m.at[1] - z) < 4) { x = m.at[0]; z = m.at[1]; }
-        if (inside(x, z, BOXES, 1.6) || inside(x, z, PORCHES, 1.6)) { tell(p, "You can't pitch a tent here"); return true; }
+        if (inside(x, z, BOXES.filter(b => b !== CHURCH), 1.6) || inside(x, z, PORCHES, 1.6)) { tell(p, "You can't pitch a tent here"); return true; }
         for (const v of tents.values()) if (v.owner !== id && Math.hypot(v.x - x, v.z - z) < 4) { tell(p, 'Too close to another tent'); return true; }
         let replaced = false;
         for (const v of tents.values()) if (v.owner === id) { tents.delete(v.id); replaced = true; }   // one tent each: the old one comes down
@@ -1155,13 +1292,39 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         tell(p, homeOf(p) === v ? 'You will wake up in this house (a tent comes first)' : 'You will no longer wake up here');
         return true;
       }
+      case 'chest': {                  // someone who may wake up here puts something in the chest by the bed, or takes it out (put: true/false; item and n, or money)
+        const v = houses.get(p.house);
+        if (!v || p.dead || !maySleep(p, v)) return true;
+        const c = v.chest;
+        if (m.money !== undefined) {
+          const n = Math.floor(Number(m.money));
+          if (!(n >= 1)) return true;
+          if (n > (m.put ? p.money : c.money)) { tell(p, m.put ? 'Not enough money' : 'There is not that much in the chest'); return true; }
+          p.money += m.put ? -n : n; c.money += m.put ? n : -n;
+          boardJson = '';
+        } else {
+          const from = m.put ? p.inv : c.items, to = m.put ? c.items : p.inv, k = m.item;
+          if (typeof k !== 'string' || !ITEM_NAMES[k] || !(from[k] > 0)) return true;
+          const n = Math.min(from[k], Math.max(1, Math.floor(Number(m.count) || 1)));
+          if (!m.put && !canHold(p, k)) { tell(p, 'Your satchel is full'); return true; }
+          from[k] -= n; if (!from[k]) delete from[k];
+          to[k] = (to[k] || 0) + n;
+        }
+        sendMe(p);
+        for (const q of players.values()) if (maySleep(q, v)) sendTo(q.id, { t: 'houses', l: houseList(q) });
+        return true;
+      }
       case 'houseAllow': case 'houseGuest': case 'houseDestroy': {       // the owner, at the desk of their own house
         const v = houses.get(p.house);
         if (!v || p.dead || !ownsHouse(p, v)) return true;
         if (m.t === 'houseDestroy') {
           const in_ = [...players.values()].filter(q => q !== p && q.house === v.id);
+          const full = v.chest.money > 0 || Object.keys(v.chest.items).length > 0;
+          p.money += v.chest.money;                    // what was in the chest comes back to its owner
+          for (const k of Object.keys(v.chest.items)) addItem(p, k, v.chest.items[k]);
           dropSpawn(v.uid, null); removeHouse(v); sendHouses();
-          tell(p, 'You tore down your house');
+          if (full) { sendMe(p); boardJson = ''; }
+          tell(p, full ? 'You tore down your house and took what was in the chest' : 'You tore down your house');
           for (const q of in_) tell(q, `${p.name || 'The owner'} tore down the house`);
           return true;
         }
@@ -1186,7 +1349,7 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
         } else {
           g.spawn = !!m.spawn;
           if (!g.spawn) dropSpawn(v.uid, g.uid);
-          else if (q) tell(q, `${p.name || 'Someone'} lets you wake up in their house: choose it at the desk inside`);
+          else if (q) tell(q, `${p.name || 'Someone'} lets you wake up in their house and use the chest: choose it at the desk inside`);
         }
         sendHouses();
         return true;
@@ -1206,17 +1369,52 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
       case 'mount': {                  // E next to a horse: anyone can ride any horse that nobody is sitting on
         const v = horses.get(m.hid);
         if (!v || v.dead || p.dead) return true;
-        for (const o of horses.values()) if (o.rider === id) return true;   // already in a saddle
-        if (v.rider || Math.hypot(v.x - p.p[0], v.z - p.p[2]) > 4) return true;
-        v.rider = id; v.mountedAt = t; sendHorses();
+        for (const o of horses.values()) if (o.rider === id || o.pass === id) return true;   // already in a saddle
+        if (Math.hypot(v.x - p.p[0], v.z - p.p[2]) > 4) return true;
+        if (v.rider) {                 // someone holds the reins: sit behind them, if that place is free
+          if (m.behind && !v.pass) { v.pass = id; v.passAt = t; sendHorses(); const o = players.get(v.rider); if (o) tell(o, `${p.name || 'Someone'} sits behind you`); }
+          else sendTo(id, { t: 'noSeat' });
+          return true;
+        }
+        if (m.behind) { sendTo(id, { t: 'noSeat' }); return true; }
+        v.rider = id; v.mountedAt = t; v.come = null; sendHorses();
+        return true;
+      }
+      case 'whistle': {                // H: calls the player's own horse; others nearby hear it
+        if (p.dead || t - (p.lastWhistle || 0) < 0.8) return true;
+        p.lastWhistle = t;
+        for (const q of players.values()) if (q !== p && Math.hypot(q.p[0] - p.p[0], q.p[2] - p.p[2]) < 80) sendTo(q.id, { t: 'whistled', at: p.p.map(r3) });
+        let v = null;
+        for (const o of horses.values()) if (o.owner === id && !o.dead) v = o;
+        if (!v) tell(p, "You don't have a horse");
+        else if (v.rider === id) return true;
+        else if (v.rider) { const o = players.get(v.rider); tell(p, `${(o && o.name) || 'Someone'} is riding your horse`); }
+        else v.come = { best: Infinity, at: t, target: null, repath: 0 };
         return true;
       }
       case 'dismount': {               // E in the saddle: the horse stays where it is (at: its spot, ry: its heading)
         const v = horses.get(m.hid);
+        if (v && v.pass === id) { v.pass = null; sendHorses(); return true; }
         if (!v || v.rider !== id) return true;
         const ok = Array.isArray(m.at) && m.at.length === 3 && m.at.every(n => typeof n === 'number' && isFinite(n)) && Math.hypot(m.at[0] - v.x, m.at[2] - v.z) < 15;
         getOff(v, ok ? m.at : null, Number(m.ry));
         sendHorses();
+        return true;
+      }
+      case 'pin': {                    // a note on the bulletin board, for everyone to read
+        if (typeof m.text !== 'string' || p.dead || Math.hypot(NOTICES.x - p.p[0], NOTICES.z - p.p[2]) > 5) return true;
+        const text = m.text.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, NOTICES.length);
+        if (!text || t - p.lastPin < 2) return true;
+        p.lastPin = t;
+        notices.unshift({ n: ++seq, uid: p.uid, owner: id, name: p.name || 'Stranger', text, at: Date.now() });
+        notices = notices.slice(0, NOTICES.all);       // full: the oldest falls off
+        sendNotices();
+        return true;
+      }
+      case 'unpin': {
+        const v = notices.find(x => x.n === m.note);
+        if (!v || !wrote(p, v)) return true;
+        notices = notices.filter(x => x !== v); sendNotices();
         return true;
       }
       case 'chat': {                   // heard by everyone within 15 m
@@ -1240,10 +1438,10 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     const ry = Number(m.ry), spot = { x: m.at[0], z: m.at[1], ry: isFinite(ry) ? ry : 0 };
     const problem = houseProblem(p, spot);
     if (problem) { tell(p, problem); return; }
-    let guests = [], replaced = false;
-    for (const v of houses.values()) if (ownsHouse(p, v)) { guests = v.guests; removeHouse(v); replaced = true; }
+    let guests = [], chest = null, replaced = false;
+    for (const v of houses.values()) if (ownsHouse(p, v)) { guests = v.guests; chest = v.chest; removeHouse(v); replaced = true; }
     p.inv.house--; if (!p.inv.house) delete p.inv.house;
-    addHouse({ owner: p.id, uid: p.uid, name: p.name, x: spot.x, z: spot.z, ry: spot.ry, guests });
+    addHouse({ owner: p.id, uid: p.uid, name: p.name, x: spot.x, z: spot.z, ry: spot.ry, guests, chest });
     sendMe(p); sendHouses();
     tell(p, replaced ? 'Your new house is up; the old one is gone' : 'Your house is up: you will wake up here when you have no tent');
   }
@@ -1257,7 +1455,8 @@ module.exports = function createTown({ root, broadcast, sendTo, saveFile }) {
     let rode = false;
     for (const v of horses.values()) {
       if (v.owner === id) v.goneAt = now() + 300;
-      if (v.rider === id) { v.rider = null; rode = true; }     // whoever's horse it is, its rider is gone
+      if (v.pass === id) { v.pass = null; rode = true; }
+      if (v.rider === id) { getOff(v); rode = true; }     // whoever's horse it is, its rider is gone
     }
     if (rode) sendHorses();
     players.delete(id);

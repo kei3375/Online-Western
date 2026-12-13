@@ -147,11 +147,20 @@
   /* dropping money: small, on the satchel's title line */
   #drop-form { letter-spacing: 0; text-transform: none; }
   #give .gquick { display: flex; gap: 6px; margin-bottom: 10px; }
+  #chest-grid, #chest-sat { margin-bottom: 8px; }
+  #chest-form { margin-top: 12px; }
+  #notices { width: 520px; box-sizing: border-box; }
+  #notices-list { max-height: 50vh; overflow-y: auto; margin-bottom: 12px; scrollbar-width: thin; scrollbar-color: rgba(214,190,150,0.45) rgba(0,0,0,0.3); }
+  #notices-list .note { color: #2d1d10; background: #e6d5ab; padding: 8px 12px; margin: 0 6px 8px 0; overflow-wrap: anywhere; }
+  #notices-list .note em { display: flex; justify-content: space-between; margin-top: 4px; font-size: 12px; color: #6b5233; }
+  #notices-list .note button { font: 12px Georgia, serif; padding: 1px 8px; }
+  #notices .gform input { flex: 1; width: auto; font-size: 15px; }
+  #chest-form button, #notices button,
   #give button, #drop-btn {
     font: 15px Georgia, serif; padding: 5px 12px; cursor: pointer; color: #f3e6c8;
     background: rgba(142,42,32,0.75); border: 1px solid rgba(240,200,170,0.4); border-radius: 3px;
   }
-  #give button:hover, #drop-btn:hover { background: rgba(176,52,40,0.95); }
+  #chest-form button:hover, #notices button:hover, #give button:hover, #drop-btn:hover { background: rgba(176,52,40,0.95); }
   #give button:disabled, #drop-btn:disabled { opacity: 0.35; cursor: default; background: rgba(80,60,50,0.6); }
   .gform { display: flex; align-items: center; gap: 8px; }
   .gdollar { font-size: 20px; color: #e9d29a; }
@@ -192,7 +201,7 @@
     <div><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> move &nbsp;·&nbsp; Mouse look &nbsp;·&nbsp; <kbd>Shift</kbd> sprint &nbsp;·&nbsp; <kbd>Space</kbd> jump &nbsp;·&nbsp; <kbd>C</kbd> crouch</div>
     <div><kbd>Tab</kbd> draw / holster revolver &nbsp;·&nbsp; hold <kbd>Right click</kbd> aim &nbsp;·&nbsp; <kbd>Left click</kbd> shoot &nbsp;·&nbsp; <kbd>R</kbd> reload</div>
     <div><kbd>E</kbd> loot / pick up / trade / give money &nbsp;·&nbsp; <kbd>Q</kbd> satchel &nbsp;·&nbsp; <kbd>V</kbd> 1st / 3rd person &nbsp;·&nbsp; <kbd>Esc</kbd> pause &nbsp;·&nbsp; 🔊 sound on</div>
-    <div><kbd>1</kbd>–<kbd>9</kbd> use the items on your bar &nbsp;·&nbsp; <kbd>Enter</kbd> chat (heard within 15 m) &nbsp;·&nbsp; <kbd>F</kbd> tear down a tent</div>
+    <div><kbd>1</kbd>–<kbd>9</kbd> use the items on your bar &nbsp;·&nbsp; <kbd>Enter</kbd> chat (heard within 15 m) &nbsp;·&nbsp; <kbd>F</kbd> tear down a tent &nbsp;·&nbsp; <kbd>H</kbd> whistle for your horse</div>
     <div id="loading" style="margin-top:10px;opacity:0.8">Loading cowboy…</div>
   </div>
 </div>
@@ -235,6 +244,26 @@
   <div id="house-body"></div>
   <div class="phint"><kbd>Q</kbd> or <kbd>E</kbd> leave</div>
 </div>
+<div id="chest" class="panel">
+  <div class="ptitle">Chest<span class="pmoney" id="chest-money"></span></div>
+  <div class="grid" id="chest-grid"></div>
+  <div class="shead" id="chest-mine">Your satchel</div>
+  <div class="grid" id="chest-sat"></div>
+  <form class="gform" id="chest-form" autocomplete="off">
+    <span class="gdollar">$</span><input id="chest-amount" inputmode="numeric" maxlength="9" spellcheck="false" placeholder="amount">
+    <button type="submit" data-put="1">Put in</button><button type="submit" data-put="0">Take out</button>
+  </form>
+  <div class="phint">Click an item to move one across, <kbd>Shift</kbd> click for all &nbsp;·&nbsp; <kbd>Q</kbd> or <kbd>E</kbd> leave</div>
+</div>
+<div id="notices" class="panel">
+  <div class="ptitle">Bulletin board</div>
+  <div id="notices-list"></div>
+  <form class="gform" id="notice-form" autocomplete="off">
+    <input id="notice-text" maxlength="140" spellcheck="false" placeholder="Write a note for the town">
+    <button type="submit">Pin it up</button>
+  </form>
+  <div class="phint">When the board is full the oldest note falls off &nbsp;·&nbsp; <kbd>Q</kbd> or <kbd>E</kbd> leave</div>
+</div>
 <div id="death"><div class="word">death</div><button id="rejoin">Rejoin</button></div>
 <div id="hud"></div>
 <canvas id="compass" width="380" height="46"></canvas>
@@ -273,6 +302,15 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// In first person your own body isn't drawn, but it still casts its shadow: three.js first lists what is visible and then
+// draws the shadows, so the body is shown just for that second step (see shadowOnly in update)
+let shadowOnly = null;
+const drawShadows = renderer.shadowMap.render;
+renderer.shadowMap.render = function (...args) {
+  if (shadowOnly) shadowOnly.visible = true;
+  drawShadows.apply(this, args);
+  if (shadowOnly) shadowOnly.visible = false;
+};
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.05;
@@ -526,6 +564,50 @@ const ringMat = new THREE.MeshStandardMaterial({ color: 0x333333, metalness: 0.6
   obstacles.push({ minX: bx - 0.38, maxX: bx + 0.38, minZ: bz - 0.38, maxZ: bz + 0.38, top: 1.0 });
 });
 
+// ---------- Bulletin board, between the saloon and the sheriff's ----------
+const BOARD = { x: -5, z: -7.5 };
+const boardCanvas = document.createElement('canvas'); boardCanvas.width = 1024; boardCanvas.height = 640;
+const boardTex = new THREE.CanvasTexture(boardCanvas); boardTex.colorSpace = THREE.SRGBColorSpace; boardTex.anisotropy = 8;
+{
+  const g = new THREE.Group(), wood = woodMat(0x8a623c, 1, 1), dark = woodMat(0x5f4128, 1, 1);
+  const box = (w, h, d, x, y, z, mat) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; g.add(m); return m; };
+  for (const x of [-1.15, 1.15]) box(0.13, 2.45, 0.13, x, 1.225, 0, dark);
+  box(2.3, 1.45, 0.06, 0, 1.45, 0, wood);
+  for (const y of [0.7, 2.2]) box(2.42, 0.09, 0.12, 0, y, 0, dark);
+  for (const side of [-1, 1]) { const roof = box(2.75, 0.05, 0.36, 0, 2.52, side * 0.15, dark); roof.rotation.x = side * 0.5; }
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(2.17, 1.356), new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.95, emissive: 0xffffff, emissiveMap: boardTex, emissiveIntensity: 0.35 }));
+  sheet.position.set(0, 1.45, 0.035); sheet.receiveShadow = true; g.add(sheet);
+  g.position.set(BOARD.x, 0, BOARD.z); g.rotation.y = Math.PI / 2;      // facing the street
+  scene.add(g);
+  obstacles.push({ minX: BOARD.x - 0.2, maxX: BOARD.x + 0.2, minZ: BOARD.z - 1.25, maxZ: BOARD.z + 1.25, top: 2.5 });
+}
+// the notes themselves, readable from close up (the latest eight)
+function drawNotices() {
+  const g = boardCanvas.getContext('2d'), W = 1024, H = 640;
+  g.fillStyle = '#8f6a43'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 6; i++) { g.fillStyle = i % 2 ? 'rgba(60,35,15,0.12)' : 'rgba(255,220,170,0.06)'; g.fillRect(0, i * H / 6, W, H / 6); g.fillStyle = 'rgba(40,22,10,0.55)'; g.fillRect(0, i * H / 6, W, 2); }
+  g.textAlign = 'center'; g.fillStyle = '#2a1609'; g.font = 'bold 46px Georgia, serif'; g.fillText('TOWN NOTICES', W / 2, 54);
+  townState.notices.slice(0, 8).forEach((v, i) => {
+    const w = 226, h = 258, x = 24 + (i % 4) * 250, y = 78 + Math.floor(i / 4) * 278;
+    g.save();
+    g.translate(x + w / 2, y + h / 2); g.rotate(((v.n * 37) % 7 - 3) * 0.008);
+    g.fillStyle = 'rgba(20,10,4,0.35)'; g.fillRect(-w / 2 + 5, -h / 2 + 6, w, h);
+    g.fillStyle = ['#ead9b0', '#e4d0a2', '#efe2c2'][v.n % 3]; g.fillRect(-w / 2, -h / 2, w, h);
+    g.fillStyle = '#7d1f18'; g.beginPath(); g.arc(0, -h / 2 + 13, 6, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#2d1d10'; g.font = '23px Georgia, serif';
+    const words = v.text.split(' ').flatMap(q => q.match(/.{1,16}/gu) || []), lines = [];
+    for (const q of words) {
+      const last = lines.length - 1;
+      if (last >= 0 && g.measureText(lines[last] + ' ' + q).width < w - 22) lines[last] += ' ' + q; else lines.push(q);
+    }
+    if (lines.length > 7) { lines.length = 7; lines[6] = lines[6].slice(0, 14) + '…'; }
+    lines.forEach((q, k) => g.fillText(q, 0, -h / 2 + 46 + k * 26));
+    g.font = 'italic 20px Georgia, serif'; g.fillStyle = '#6b4a2b'; g.fillText('– ' + v.name, 0, h / 2 - 12);
+    g.restore();
+  });
+  boardTex.needsUpdate = true;
+}
+
 // ---------- Cacti ----------
 const cactusMat = new THREE.MeshStandardMaterial({ color: 0x5b7f3c, roughness: 0.85 });
 function cactus(x, z) {
@@ -615,9 +697,9 @@ function makeHat(color = 0x6e4a2a) {
   return hat;
 }
 
-// Hat colours: the plain brown everyone starts with, the merchant's hats, his own blue one, the bandit's black
+// Hat colours: the brown one everyone starts with, the merchant's hats, his own blue one, the bandit's black
 const HAT_COLORS = {
-  default: 0x6e4a2a, hat_white: 0xe6dfcf, hat_red: 0x8c1d18, hat_black: 0x1f1d1c, hat_blue: 0x23457e,
+  default: 0x6e4a2a, hat_brown: 0x6e4a2a, hat_white: 0xe6dfcf, hat_red: 0x8c1d18, hat_black: 0x1f1d1c, hat_blue: 0x23457e,
   hat_green: 0x2f5a2a, hat_purple: 0x5b2a78, hat_pink: 0xd77fa6, hat_rainbow: 0xffffff,
 };
 let rainbowMap = null;
@@ -663,6 +745,7 @@ const fpHat = makeHat();
 fpHat.position.set(0, 0.17, 0.08);
 fpHat.rotation.x = -0.13;               // tip the front of the brim down a little
 fpHat.scale.setScalar(1.15);
+fpHat.traverse(o => { o.castShadow = false; });      // (the one on your body does)
 camera.add(fpHat);
 
 // ---------- Player assets: Mixamo "Joe" + animations, CC0 revolver by loafbrr ----------
@@ -688,7 +771,7 @@ const CHARACTERS = {
            ] },
 };     // the revolver's Shoot clip fires its 6 chambers in sequence
 
-const player = new THREE.Group();  // feet at origin, faces -z
+const player = new THREE.Group(); player.rotation.order = 'YXZ';  // feet at origin, faces -z
 player.visible = false;
 scene.add(player);
 const PONCHO = { neck: 1.34, lift: 0.04, turn: Math.PI / 2 };   // poncho model: fitting height (m), how far to raise it, turn so a point hangs in front
@@ -1237,6 +1320,50 @@ function bulletHole(point, normal) {
   if (decals.length > 60) scene.remove(decals.shift());
 }
 
+// Drops of blood behind whoever is bleeding out; each browser draws them itself, and they dry up after a minute
+const BLOOD = { max: 400, life: 60, shrink: 5 };
+const bloodDrops = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 12), new THREE.MeshStandardMaterial({ color: 0x5c0b08, roughness: 0.45, polygonOffset: true, polygonOffsetFactor: -4 }), BLOOD.max);
+bloodDrops.frustumCulled = false; bloodDrops.receiveShadow = true;
+const bloodList = new Array(BLOOD.max).fill(null), bloodM = new THREE.Object3D(), bloodN = new THREE.Vector3(), bloodUp = new THREE.Vector3(0, 0, 1);
+let bloodNext = 0;
+bloodM.scale.setScalar(0); bloodM.updateMatrix();
+for (let i = 0; i < BLOOD.max; i++) bloodDrops.setMatrixAt(i, bloodM.matrix);
+scene.add(bloodDrops);
+function placeBlood(i, size) {
+  const d = bloodList[i];
+  bloodM.position.copy(d.p); bloodM.quaternion.copy(d.q); bloodM.scale.set(size, size * d.long, 1); bloodM.updateMatrix();
+  bloodDrops.setMatrixAt(i, bloodM.matrix); bloodDrops.instanceMatrix.needsUpdate = true;
+}
+function bloodDrop(x, y, z, near = 0, far = 0.16, size = rand(0.025, 0.07)) {
+  const a = rand(0, Math.PI * 2), off = rand(near, far), px = x + Math.sin(a) * off, pz = z + Math.cos(a) * off, g = terrainHeight(px, pz);
+  const onSand = Math.abs(y - terrainHeight(x, z)) < 0.08;         // lies along the slope of a dune, flat on a floor
+  if (onSand) bloodN.set(terrainHeight(px - 0.2, pz) - terrainHeight(px + 0.2, pz), 0.4, terrainHeight(px, pz - 0.2) - terrainHeight(px, pz + 0.2)).normalize(); else bloodN.set(0, 1, 0);
+  const i = bloodNext; bloodNext = (bloodNext + 1) % BLOOD.max;     // the oldest makes room
+  const q = new THREE.Quaternion().setFromUnitVectors(bloodUp, bloodN).multiply(new THREE.Quaternion().setFromAxisAngle(bloodUp, rand(0, Math.PI)));
+  bloodList[i] = { p: new THREE.Vector3(px, (onSand ? g : y) + 0.018, pz), q, size, long: rand(1, 1.5), at: performance.now() / 1000 };
+  placeBlood(i, bloodList[i].size);
+}
+// someone (or a horse) was hit: one big drop beside them, whatever the wound
+const hitDrop = p => bloodDrop(p[0], p[1], p[2], 0.3, 0.5, rand(0.075, 0.095));
+// who: anything to remember the last drop on
+function bleedTrail(who, x, y, z) {
+  const t = performance.now() / 1000, b = who.blood;
+  if (b && t - b.t < 5 && Math.hypot(x - b.x, z - b.z) < b.gap && t - b.t < b.wait) return;
+  who.blood = { x, z, t, gap: rand(0.45, 1), wait: rand(1, 2) };          // every step or so, and now and then standing still
+  for (let k = Math.random() < 0.35 ? 2 : 1; k > 0; k--) bloodDrop(x, y, z);
+}
+function updateBlood() {
+  const t = performance.now() / 1000;
+  for (let i = 0; i < BLOOD.max; i++) {
+    const d = bloodList[i];
+    if (!d) continue;
+    const left = BLOOD.life - (t - d.at);
+    if (left > BLOOD.shrink) continue;
+    placeBlood(i, d.size * Math.max(0, left / BLOOD.shrink));
+    if (left <= 0) bloodList[i] = null;
+  }
+}
+
 // ---------- Sound (all synthesized with Web Audio, no files) ----------
 const sfx = (() => {
   let ctx = null, master, reverb, echoIn, noiseBuf;
@@ -1330,6 +1457,15 @@ const sfx = (() => {
     tone(t, 0.05, { type: 'triangle', freq: rand(560, 700), freqEnd: 300, gain: 0.22 * a });
     tone(t, 0.16, { freq: surface === 'wood' ? 140 : rand(70, 90), freqEnd: 40, gain: 0.5 * a });
     noise(t, surface === 'wood' ? 0.06 : 0.12, { type: 'bandpass', freq: surface === 'wood' ? 1800 : rand(500, 800), Q: 1.2, gain: 0.22 * a });
+  }
+  // two fingers: up, then a long fall
+  function whistle(dist = 0, pan = 0) {
+    if (!ok()) return;
+    const t = now() + dist / 343, a = 1 / (1 + dist / 18), r = { pan, wet: 0.35 + Math.min(0.5, dist / 80) };
+    tone(t, 0.2, { freq: 1500, freqEnd: 2700, gain: 0.16 * a, attack: 0.03 }, r);
+    tone(t + 0.21, 0.16, { freq: 2100, freqEnd: 3000, gain: 0.2 * a, attack: 0.02 }, r);
+    tone(t + 0.37, 0.4, { freq: 3000, freqEnd: 1700, gain: 0.2 * a, attack: 0.01 }, r);
+    noise(t, 0.75, { freq: 2600, Q: 2, gain: 0.03 * a, attack: 0.05 }, r);
   }
   function jump() {
     if (!ok()) return;
@@ -1471,7 +1607,7 @@ const sfx = (() => {
     if (decoded.has(key)) play(decoded.get(key));
     else ctx.decodeAudioData(data.slice(0)).then(buf => { decoded.set(key, buf); play(buf); }).catch(() => {});
   }
-  return { init, step, hoof, jump, land, breath, gunshot, hurt, hitMarker, dryFire, holster, aim, reload, crouch, impact, eagle, eagleShot, sample };
+  return { init, step, hoof, whistle, jump, land, breath, gunshot, hurt, hitMarker, dryFire, holster, aim, reload, crouch, impact, eagle, eagleShot, sample };
 })();
 
 // ---------- Input ----------
@@ -1572,6 +1708,7 @@ document.addEventListener('mousedown', e => {
     if (e.button === 0) setGlasses(false);         // left click puts them away and goes for the gun
   }
   if (e.button === 0) {
+    if (lying) getUp();
     if (!equipped) toggleEquip();                  // first click draws the gun
     else shoot();
   } else if (e.button === 2) {
@@ -1588,6 +1725,7 @@ addEventListener('wheel', e => {
 document.addEventListener('contextmenu', e => e.preventDefault());
 function toggleEquip() {
   if (reloading > 0 || !rig.ready) return;
+  if (lying && !equipped) getUp();
   equipped = !equipped;
   if (!equipped) aiming = false;
   attachTpGun(equipped);
@@ -1609,7 +1747,7 @@ addEventListener('keydown', e => {
     return;
   }
   if (uiOpen) {
-    if (e.code === 'KeyQ' || e.code === 'Escape' || (e.code === 'KeyE' && (uiOpen === 'shop' || uiOpen === 'give' || uiOpen === 'house'))) { e.preventDefault(); closePanel(); }
+    if (e.code === 'KeyQ' || e.code === 'Escape' || (e.code === 'KeyE' && (uiOpen === 'shop' || uiOpen === 'give' || uiOpen === 'house' || uiOpen === 'chest' || uiOpen === 'notices'))) { e.preventDefault(); closePanel(); }
     return;
   }
   if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
@@ -1622,6 +1760,7 @@ addEventListener('keydown', e => {
   if (playing && e.code === 'KeyF' && tentAction) tentAction.go();
   if (playing && e.code === 'Enter' && joined && net.online()) { e.preventDefault(); openChat(); return; }
   if (playing && /^Digit[1-9]$/.test(e.code)) useItem(townState.me.bar[Number(e.code[5]) - 1]);
+  if (playing && e.code === 'KeyH' && !e.repeat) whistle();
   if (e.code === 'KeyV') thirdPerson = !thirdPerson;
   if (e.code === 'Tab') { if (glassesUp) setGlasses(false); if (tentHeld) holdTent(false); toggleEquip(); }
   if (e.code === 'KeyR' && equipped && reloading <= 0 && ammo < 6) {
@@ -1644,10 +1783,12 @@ function shoot() {
   if (ammo <= 0) { sfx.dryFire(); shotCooldown = 0.25; return; }
   const shotIndex = 6 - ammo;
   ammo--;
-  shotCooldown = 0.35;
-  recoil = 1;
+  // from the hip: twice as fast, but the gun kicks much harder and to the side
+  const hip = !aiming;
+  shotCooldown = hip ? 0.175 : 0.35;
+  recoil = hip ? 1.6 : 1;
   hipAim = 0.7;                 // raise the gun briefly when firing from the hip
-  pitch = Math.min(Math.PI / 2 - 0.01, pitch + 0.03);
+  const kick = hip ? rand(0.07, 0.1) : 0.03, kickSide = hip ? rand(-0.035, 0.035) : 0;        // (added below, once the bullet is away)
   sfx.gunshot();
   gunFire(fpGunData, shotIndex);
   gunFire(tpGunData, shotIndex);
@@ -1661,7 +1802,7 @@ function shoot() {
   const targets = [...shootTargets, ...houseHitList(), ...net.hitMeshes, ...horseHitList()];
   if (eagleState.mode === 'alive') targets.push(eagleHitbox);
   const hit = raycaster.intersectObjects(targets, false)
-    .find(h => !(h.object.userData.remote && h.object.userData.remote.net && h.object.userData.remote.net.dead));
+    .find(h => { const o = h.object.userData.remote && h.object.userData.remote.net; return !(o && (o.dead || (riding && o.mt === riding.id))); });   // (not whoever shares your horse)
   const msg = { t: 'shot', i: shotIndex, d: raycaster.ray.direction.toArray().map(v => Math.round(v * 1000) / 1000) };
   if (hit) {
     const n = hit.face ? hit.face.normal.clone().transformDirection(hit.object.matrixWorld) : new THREE.Vector3(0, 1, 0);
@@ -1673,15 +1814,18 @@ function shoot() {
       crosshair.classList.add('hit'); setTimeout(() => crosshair.classList.remove('hit'), 180);
       msg.k = 'eagle'; msg.h = eagleBird.position.toArray(); msg.et = Date.now();
       shootEagle(eagleBird.position, 'You', msg.et);
+      sfx.sample('low', assets.lowHonor);
     } else if (hit.object.userData.horse) {
       puff(hit.point, n, 0x6e0f0f, 6);
       sfx.hitMarker();
       crosshair.classList.add('hit'); setTimeout(() => crosshair.classList.remove('hit'), 180);
+      hitDrop(horses.get(hit.object.userData.horse).group.position.toArray());
       msg.target = hit.object.userData.horse; msg.k = 'body'; msg.part = hit.object.userData.part;
     } else if (victim) {
       puff(hit.point, n, 0x6e0f0f, 6);
       sfx.hitMarker();
       crosshair.classList.add('hit'); setTimeout(() => crosshair.classList.remove('hit'), 180);
+      hitDrop(feetOf(victim));
       msg.target = victim.id; msg.k = 'body'; msg.part = hitPart(victim.av, hit.point);
     } else {
       const isSand = hit.object === terrain || hit.object === road;
@@ -1694,7 +1838,11 @@ function shoot() {
     }
   }
   net.send(msg);
+  pitch = Math.min(Math.PI / 2 - 0.01, pitch + kick);
+  yaw += kickSide;
 }
+// where a hit player or NPC stands (in the middle of a jump: the ground under them)
+const feetOf = r => [r.net.p[0], r.net.st === 'jump' ? terrainHeight(r.net.p[0], r.net.p[2]) : r.net.p[1], r.net.p[2]];
 function showFlash(at) {
   flash.position.copy(at);
   flash.material.rotation = rand(0, Math.PI * 2);
@@ -1709,7 +1857,7 @@ function showFlash(at) {
 const NAMES = ['Tex', 'Slim', 'Dusty', 'Hank', 'Wyatt', 'Doc', 'Butch', 'Jesse', 'Cody', 'Rusty', 'Zeke', 'Boone'];
 const NAMES_F = ['Annie', 'Belle', 'Calamity', 'Pearl', 'Dolly', 'Ruby', 'Daisy', 'Hattie', 'Etta', 'Lottie', 'Josie', 'Clementine'];
 // What the town server tells this player: their money, kills and satchel, money lying about, the leaderboard
-const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: null }, loots: [], board: [], tents: [], horses: [], houses: [] };
+const townState = { me: { money: 0, kills: 0, inv: {}, bar: [], hat: 'hat_brown' }, loots: [], board: [], tents: [], horses: [], houses: [], notices: [] };
 // This browser's secret UUID: the server keeps the player's name, character, money and belongings under it.
 // Only the server ever sees it; other players get the id of the current visit.
 const playerUuid = (() => {
@@ -1756,7 +1904,7 @@ const net = (() => {
       t: 's', p: [r3(pos.x), r3(pos.y), r3(pos.z)], ry: r3(player.rotation.y), yaw: r3(yaw), pitch: r3(pitch),
       aimT: r3(aimT), recoil: r3(recoil), reloadT: r3(reloadT),
       st: document.hidden && rig.state !== 'jump' ? idle : rig.state, ts: r3(rig.timeScale || 1), eq: equipped, dead: combat.dead,
-      tw: r3(rig.twist || 0), lk: rig.look || 0, hat: townState.me.hat || null, mt: riding ? riding.id : 0, pon: townState.me.poncho || 0,
+      tw: r3(rig.twist || 0), lk: rig.look || 0, hat: townState.me.hat || null, mt: riding ? riding.id : 0, ps: riding && riding.pass ? 1 : undefined, ly: lying ? 1 : undefined, pon: townState.me.poncho || 0, bl: bleedsFreely() ? 1 : undefined,
       ed: eagleState.mode !== 'down' ? undefined : [...eagleBird.position.toArray().map(r3), eagleState.backAt - Date.now()],
     });
   }
@@ -1910,7 +2058,9 @@ const net = (() => {
     const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
     const dist = toShot.length();
     sfx.gunshot(dist, Math.max(-1, Math.min(1, toShot.normalize().dot(right))));
-    if (m.target === id) { gotShot(r, m.part); return; }
+    if (m.target === id) { if (!combat.dead) hitDrop([pos.x, groundHeightAt(pos.x, pos.z), pos.z]); gotShot(r, m.part); return; }
+    const struck = m.target && (remotes.get(m.target) || horses.get(m.target));
+    if (struck && (struck.net || struck.data)) hitDrop(struck.net ? feetOf(struck) : struck.group.position.toArray());
     if (!m.h) return;
     const point = new THREE.Vector3().fromArray(m.h), n = new THREE.Vector3().fromArray(Array.isArray(m.nv) ? m.nv : [0, 1, 0]);
     if (m.k === 'body') { puff(point, n, 0x6e0f0f, 6); return; }
@@ -1938,16 +2088,20 @@ const net = (() => {
       if (r.ponKey !== n.pon) { r.ponKey = n.pon; setPoncho(r.av, n.pon === 1 ? 'poncho' : n.pon); }
       if (!(n.st === 'jump' && r.av.state === 'jump')) setAnim(r.av, n.st, n.st === 'jump' ? 0.12 : 0.22);
       if (r.av.actions[n.st]) r.av.actions[n.st].timeScale = n.ts;
-      r.av.seat = !!n.mt && !n.dead;
+      r.av.seat = !!n.mt && !n.dead; r.av.behind = !!n.ps;
       animateAvatar(r.av, dt, n);
       // a dead player topples over backwards and lies in the dust
       r.deadT = n.dead ? Math.min(1, (r.deadT || 0) + dt * 2.2) : 0;
       const fall = 1 - Math.pow(1 - r.deadT, 3);
-      r.group.rotation.x = fall * Math.PI / 2;
+      const lies = !!n.ly && !n.dead;                  // in a bed
+      r.group.rotation.x = lies ? Math.PI / 2 : fall * Math.PI / 2;
+      r.av.hat.visible = !lies && !!n.hat;
+      if (n.bl && !n.dead && !n.ly && n.st !== 'jump' && Math.hypot(n.p[0] - camera.position.x, n.p[2] - camera.position.z) < 120) bleedTrail(r, n.p[0], n.p[1], n.p[2]);
       r.av.model.position.y += 0.12 * fall;
       r.tag.visible = !n.dead;
       if (r.tag.userData.y0 === undefined) r.tag.userData.y0 = r.tag.position.y;
-      r.tag.position.y = r.tag.userData.y0 + (r.av.seat ? 0.75 : 0);
+      if (lies) r.tag.position.set(0, 1.1, -0.75);     // (the body is tipped over: its -z is up)
+      else r.tag.position.set(0, r.tag.userData.y0 + (r.av.seat ? 0.75 : 0), 0);
     }
   }
 
@@ -2017,7 +2171,29 @@ function caption(text, where) {
   setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 400); }, 3000);
 }
 function bleed(seconds) { combat.bleedUntil = Math.max(combat.bleedUntil, nowS() + seconds); }
-function bleedOut(seconds, where) { combat.bleedOuts.push({ start: nowS(), dur: seconds, where }); }
+// loss: the share already bled when the last bandage went on (at start); bands: how many bandages are on this wound
+function bleedOut(seconds, where) { combat.bleedOuts.push({ start: nowS(), dur: seconds, where, loss: 0, bands: 0 }); }
+const MAX_BANDS = 2;
+const bleedsFreely = () => !combat.dead && combat.bleedOuts.some(b => !b.bands);      // a wound without a bandage leaves a trail of blood
+const lossOf = (b, t) => b.loss + (t - b.start) / b.dur * Math.pow(0.5, b.bands);
+// a bandage goes over every wound that can still take one; each halves how fast it bleeds
+let bandageAsked = 0;
+function askBandage() {
+  if (!combat.bleedOuts.length) { toast("You aren't bleeding out"); return; }
+  if (!combat.bleedOuts.some(b => b.bands < MAX_BANDS)) { toast("Your wounds can't take more bandages"); return; }
+  if (performance.now() - bandageAsked < 400) return;          // (the last one is still on its way)
+  bandageAsked = performance.now();
+  townSend({ t: 'use', item: 'bandage' });
+}
+function putBandage() {
+  const t = nowS();
+  for (const b of combat.bleedOuts) if (b.bands < MAX_BANDS) { b.loss = lossOf(b, t); b.start = t; b.bands++; }
+  const full = combat.bleedOuts.reduce((a, b) => a + 1 / b.dur, 0), slowed = combat.bleedOuts.reduce((a, b) => a + Math.pow(0.5, b.bands) / b.dur, 0);
+  if (full > 0) toast(`Bandaged: bleeding slowed down by ${Math.round((1 - slowed / full) * 100)}%`);
+  bandageAsked = 0;
+  sfx.holster(true);
+  updateCombat();
+}
 // what the clergyperson would have to mend: the heart if it's bleeding, else a leg, else nothing
 const woundToMend = () => combat.bleedOuts.some(b => b.where === 'heart') ? 'heart' : combat.bleedOuts.length ? 'leg' : null;
 let healOffer = null;                     // { need, price, until, from }: the price was named; E again pays it
@@ -2064,7 +2240,7 @@ function updateCombat() {
   const t = nowS();
   // bleeding out: every wound drains at its own rate, so two of them stack and kill faster
   let loss = 0;
-  for (const b of combat.bleedOuts) loss += (t - b.start) / b.dur;
+  for (const b of combat.bleedOuts) loss += lossOf(b, t);
   if (loss >= 1) { die(); return; }
   if (loss > 0) {
     // creeps in from the edges as you lose blood, closing in on the centre near the end
@@ -2126,12 +2302,13 @@ document.getElementById('rejoin').addEventListener('click', rejoin);
 // ---------- The town: messages from the server, money bags, E to interact, satchel, shop, leaderboard ----------
 // what the merchant sells (the server keeps the same list)
 const SHOP_PRICES = {
-  hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
-  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000, house: 6000,
-}, EAGLE_PRICE = 8;
+  hat_brown: 10, hat_white: 15, hat_red: 20, hat_black: 25, hat_blue: 20, hat_green: 20, hat_purple: 30, hat_pink: 30, hat_rainbow: 75,
+  glasses: 100, compass: 75, tent: 200, poncho: 25, poncho_black: 50, horse: 1000, house: 6000, bandage: 25,
+}, EAGLE_PRICE = 25;
 const HAT_INFO = 'Click (or press its 1-9 key) to wear it; again to take it off.';
 const ITEMS = {
   eagle: { name: 'Bald eagle', info: `Sell it to the merchant at the general store for $${EAGLE_PRICE}.` },
+  hat_brown: { name: 'Brown hat', info: HAT_INFO },
   hat_white: { name: 'White hat', info: HAT_INFO }, hat_red: { name: 'Red hat', info: HAT_INFO },
   hat_black: { name: 'Black hat', info: HAT_INFO }, hat_blue: { name: 'Blue hat', info: HAT_INFO },
   hat_green: { name: 'Green hat', info: HAT_INFO }, hat_purple: { name: 'Purple hat', info: HAT_INFO },
@@ -2142,9 +2319,10 @@ const ITEMS = {
   poncho: { name: 'Poncho', info: 'Click (or press its 1-9 key) to put it on; again to take it off. Goes with any hat.' },
   poncho_black: { name: 'Black poncho', info: 'The same poncho, dyed black. One poncho at a time; goes with any hat.' },
   tent: { name: 'Tent', info: 'Press its 1-9 key (or click) to carry it, then E to pitch it in front of you. You wake up there after dying until someone tears it down (F). One tent each: a new one takes the old one down.' },
+  bandage: { name: 'Bandage', info: 'Press its 1-9 key (or click) while bleeding out: every wound bleeds at half the speed. A second one halves it again, to a quarter. A new wound bleeds freely until you bandage it too.' },
   house: { name: 'House', info: 'Press its 1-9 key (or click) to choose a spot, then E to build it in front of you, on open and fairly level ground. E at the door goes in; the desk inside has the house options. You wake up there when you have no tent. One house each.' },
 };
-const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'house' || k === 'poncho' || k === 'poncho_black');
+const usable = k => !!k && (k.indexOf('hat_') === 0 || k === 'glasses' || k === 'compass' || k === 'tent' || k === 'house' || k === 'bandage' || k === 'poncho' || k === 'poncho_black');
 const iconCache = {};
 function itemIcon(key) {               // drawn once, as a little picture for the satchel and shop
   if (iconCache[key]) return iconCache[key];
@@ -2171,6 +2349,13 @@ function itemIcon(key) {               // drawn once, as a little picture for th
     g.fillStyle = '#d8c7a0'; g.beginPath(); g.moveTo(4, 54); g.lineTo(32, 12); g.lineTo(60, 54); g.closePath(); g.fill();
     g.fillStyle = '#4a3a26'; g.beginPath(); g.moveTo(24, 54); g.lineTo(32, 26); g.lineTo(40, 54); g.closePath(); g.fill();
     g.strokeStyle = '#5a4630'; g.lineWidth = 2; g.beginPath(); g.moveTo(32, 12); g.lineTo(32, 6); g.stroke();
+  } else if (key === 'bandage') {
+    g.fillStyle = '#d8ccb0'; g.fillRect(30, 34, 30, 15);                                   // the loose end
+    g.fillStyle = '#efe6d0'; g.fillRect(8, 20, 30, 28);
+    g.beginPath(); g.ellipse(23, 48, 15, 6, 0, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#f8f2e2'; g.beginPath(); g.ellipse(23, 20, 15, 6, 0, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#b5a582'; g.lineWidth = 1.5; for (const q of [11, 7, 3]) { g.beginPath(); g.ellipse(23, 20, q, q * 0.4, 0, 0, Math.PI * 2); g.stroke(); }
+    g.fillStyle = '#a3231b'; g.fillRect(48, 36, 4, 11); g.fillRect(44.5, 39.5, 11, 4);
   } else if (key === 'house') {
     g.fillStyle = '#9a744a'; g.fillRect(10, 26, 44, 32);
     g.strokeStyle = '#5f4224'; g.lineWidth = 1.5; for (let x = 16; x < 54; x += 6) { g.beginPath(); g.moveTo(x, 26); g.lineTo(x, 58); g.stroke(); }
@@ -2235,6 +2420,12 @@ function townMessage(m) {
     case 'loots': townState.loots = m.l; syncBags(); break;
     case 'tents': townState.tents = m.l; syncTents(); break;
     case 'horses': townState.horses = m.l; syncHorses(); break;
+    case 'horseAt': { const d = townState.horses.find(x => x.id === m.hid); if (d) { d.p = m.p; d.ry = m.ry; } break; }       // running to its owner
+    case 'whistled': {
+      const to = new THREE.Vector3().fromArray(m.at).sub(camera.position), dist = to.length();
+      sfx.whistle(dist, Math.max(-1, Math.min(1, to.normalize().dot(new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion)))));
+      break;
+    }
     case 'houses': townState.houses = m.l; syncHouses(); break;
     case 'houseOut': if (inHouse === m.hid) leaveHouse(false); break;
     case 'healed':                     // the bleeding stops; a shot thigh limps for another 30 s
@@ -2242,6 +2433,9 @@ function townMessage(m) {
       if (combat.thighShot) { combat.thighShot = false; combat.noLegsUntil = Math.max(combat.noLegsUntil, nowS() + 30); }
       updateCombat();
       break;
+    case 'bandaged': putBandage(); break;
+    case 'noSeat': if (riding) getOff(false); break;
+    case 'notices': townState.notices = m.l; drawNotices(); if (uiOpen === 'notices') renderPanels(); break;
     case 'chat': addChat(m.name, m.text, m.from === net.id); break;
     case 'me':
       townState.me = m;
@@ -2319,20 +2513,27 @@ function findAction() {
       go: () => { townSend({ t: 'use', item: 'tent', at: [sp.x, sp.z].map(v => Math.round(v * 1000) / 1000), ry: Math.round(sp.ry * 1000) / 1000 }); holdTent(false); },
     };
   }
-  if (riding) return { label: 'Get off your horse', go: () => getOff() };
+  if (riding) return { label: 'Get off the horse', go: () => getOff() };
+  if (lying) return { label: 'Get up', go: () => getUp() };
   const home = houseAction();
-  if (home) return home;
+  if (home && home.d === undefined) return home;        // the door
   let best = null, bestD = Infinity;
   const consider = (d, a) => { if (d < bestD) { bestD = d; best = a; } };
+  if (home) consider(home.d, home);                     // in the room: the nearest of its furniture, or someone or something lying about
+  const bd = Math.hypot(pos.x - BOARD.x - 0.4, pos.z - BOARD.z);
+  const facing = Math.sin(yaw) > 0.7 && Math.abs(pos.z - BOARD.z) < 1.4 && pos.x > BOARD.x;      // looking at it: it goes before whoever stands next to you
+  if (bd < 2.2) consider(facing ? bd - 3 : bd, { label: 'Read the bulletin board', go: () => openPanel('notices') });
   const dist = p => Math.hypot(p[0] - pos.x, p[2] - pos.z);
   for (const h of horses.values()) {
     const d = h.data, hd = Math.hypot(h.group.position.x - pos.x, h.group.position.z - pos.z);
     if (!d.dead && !d.rider && hd < 2.6) consider(hd, { label: d.owner === net.id ? 'Ride your horse' : `Ride ${d.name || 'someone'}'s horse`, go: () => { townSend({ t: 'mount', hid: d.id }); getOn(h); } });
+    if (!d.dead && d.rider && !d.pass && hd < 2.6 && Math.abs(h.v) < 2.5) consider(hd - 0.5, { label: `Sit behind ${net.whoIs(d.rider) || 'the rider'}`, go: () => { townSend({ t: 'mount', hid: d.id, behind: true }); getOn(h, true); } });
   }
   for (const r of net.npcList()) {
     const n = r.net; if (!n) continue;
     const d = dist(n.p);
     if (n.dead && n.loot > 0 && d < 2.3) consider(d, { label: `Search ${r.name}'s body ($${n.loot})`, go: () => townSend({ t: 'loot', lid: r.id }) });
+    if (!n.dead && r.npc === 'civ' && n.st !== 'run' && d < 2.5) consider(d, { label: `Talk to ${r.name}`, go: () => townSend({ t: 'talk', npc: r.id }) });
     if (!n.dead && r.npc === 'merchant' && d < 3.2) consider(d, { label: `Trade with ${r.name}`, go: () => openShop(r) });
     if (!n.dead && r.npc === 'clergy' && d < 3.2) {
       const need = woundToMend(), title = (n.g === 'erika' ? 'Clergywoman ' : 'Clergyman ') + r.name;
@@ -2383,6 +2584,8 @@ function updateTownUi() {
     promptEl.style.display = text ? 'block' : 'none';
   }
   if (uiOpen === 'house' && !atDesk()) closePanel();
+  if (uiOpen === 'chest' && !atChest()) closePanel();
+  if (uiOpen === 'notices' && Math.hypot(pos.x - BOARD.x, pos.z - BOARD.z) > 3.5) closePanel();
   if (uiOpen === 'give' && (!giveTo || !giveTo.net || giveTo.net.dead || !net.playerList().includes(giveTo) ||
       Math.hypot(giveTo.net.p[0] - pos.x, giveTo.net.p[2] - pos.z) > 4)) closePanel();
   if (uiOpen === 'shop' && (!shopMerchant || !shopMerchant.net || shopMerchant.net.dead || !net.npcList().includes(shopMerchant) ||
@@ -2434,6 +2637,8 @@ function renderPanels() {
     document.getElementById('give-btn').disabled = !(me.money > 0);
   }
   if (uiOpen === 'house') renderHouse();
+  if (uiOpen === 'chest') renderChest();
+  if (uiOpen === 'notices') renderNotices();
   if (uiOpen === 'shop') {
     document.getElementById('shop-money').textContent = '$' + me.money;
     document.getElementById('shop-who').textContent = shopMerchant ? `${shopMerchant.name}, the merchant` : '';
@@ -2466,6 +2671,7 @@ function useItem(k) {
   else if (k === 'poncho' || k === 'poncho_black') net.send({ t: 'wear', item: k, on: townState.me.poncho !== k });
   else if (k === 'glasses') { setGlasses(!glassesUp); if (uiOpen === 'satchel') closePanel(); }
   else if (k === 'compass') compassOn = !compassOn;
+  else if (k === 'bandage') askBandage();
   else if (k === 'tent' || k === 'house') {
     if (riding) return;
     if (inHouse) { toast('Not in here: go outside first'); return; }
@@ -2493,7 +2699,7 @@ satEl.addEventListener('click', e => {
 satEl.addEventListener('contextmenu', e => {         // right click drops one, shift-right click the lot
   const slot = e.target.closest('.slot.full');
   if (!slot) return;
-  townSend({ t: 'drop', item: slot.dataset.item, n: e.shiftKey ? 1e6 : 1, ry: Math.round(yaw * 1000) / 1000 });
+  townSend({ t: 'drop', item: slot.dataset.item, count: e.shiftKey ? 1e6 : 1, ry: Math.round(yaw * 1000) / 1000 });
 });
 satEl.addEventListener('mouseover', e => {
   const slot = e.target.closest('.slot.full');
@@ -2528,8 +2734,29 @@ document.addEventListener('drop', e => {
   const barSlot = e.target.closest && e.target.closest('#sat-bar .slot');
   if (barSlot) { if (usable(d.item)) net.send({ t: 'bar', slot: Number(barSlot.dataset.bar), item: d.item }); return; }
   if (satEl.contains(e.target)) { if (d.bar >= 0) net.send({ t: 'bar', slot: d.bar, item: null }); return; }
-  townSend({ t: 'drop', item: d.item, n: 1e6, ry: Math.round(yaw * 1000) / 1000 });   // dropped outside the satchel
+  townSend({ t: 'drop', item: d.item, count: 1e6, ry: Math.round(yaw * 1000) / 1000 });   // dropped outside the satchel
 });
+
+// ---------- The bulletin board's panel ----------
+const ago = at => { const m = Math.max(0, (Date.now() - at) / 60000); return m < 1 ? 'just now' : m < 60 ? `${Math.floor(m)} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : `${Math.floor(m / 1440)} d ago`; };
+function renderNotices() {
+  document.getElementById('notices-list').innerHTML = townState.notices.map(v => `<div class="note">${escapeHtml(v.text)}<em><span>${escapeHtml(v.name)} · ${ago(v.at)}</span>${v.mine ? `<button type="button" data-note="${v.n}">Take down</button>` : ''}</em></div>`).join('') ||
+    '<div class="psub" style="margin:0">Nothing pinned up yet.</div>';
+}
+document.getElementById('notices-list').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (b) net.send({ t: 'unpin', note: Number(b.dataset.note) });
+});
+const noticeInput = document.getElementById('notice-text');
+document.getElementById('notice-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = noticeInput.value.trim();
+  if (text) townSend({ t: 'pin', text: text.slice(0, 140) });
+  noticeInput.value = ''; noticeInput.blur();
+});
+// typing a note mustn't trigger the game's keys (Esc still leaves)
+noticeInput.addEventListener('keydown', e => { if (e.code !== 'Escape') e.stopPropagation(); });
+noticeInput.addEventListener('keyup', e => e.stopPropagation());
 
 // ---------- Chat: Enter, heard by players within 15 m ----------
 const chatLog = document.getElementById('chat'), chatInput = document.getElementById('chat-input');
@@ -2624,12 +2851,13 @@ function syncTents() {
 // The model is only a shell, so the room inside is built here and shown to whoever is in it.
 const HOUSE = {
   plot: [-4.6, 4.6, -5.5, 5.5], walls: [-4.1, 4.1, -5.45, 2.6], room: [-3.2, 3.2, -4.8, 1.6],
-  floor: 0.14, ceiling: 2.8, slope: 1.6, ahead: 8.2,
+  floor: 0.14, ceiling: 3.5, slope: 1.6, ahead: 8.2,
   // what you bump into or stand on outside: x0, x1, z0, z1, height
   solids: [[-4.1, 4.1, -5.45, 2.6, 8.7], [-4.5, 4.5, -5.4, 5.4, 0.08], [-4.5, -3.8, 2.6, 5.4, 0.8], [3.8, 4.5, 2.6, 5.4, 0.8],
     [-3.3, -1, 4.85, 5.1, 0.95], [0.75, 3.3, 4.7, 5.1, 0.95], [-3.7, -3.2, 4.6, 5.1, 4], [3.2, 3.7, 4.6, 5.1, 4]],
-  furniture: [[-3.2, -1.1, -4.8, -2.2], [2.35, 3.2, -2.9, -1.1]],      // the bed and the desk
-  desk: [2.35, -2],
+  bed: [-3.2, -1.1, -4.8, -2.2], chest: [-0.95, 0.05, -4.8, -4.2],
+  furniture: [[-3.2, -1.1, -4.8, -2.2, 0.59], [2.35, 3.2, -2.9, -1.1, 0.81], [-0.95, 0.05, -4.8, -4.2, 0.58]],      // the bed, the desk and the chest, with the height you stand at on them
+  desk: [2.35, -2], lie: [-2.65, -1.65],                             // the two places in the bed
 };
 const toHouse = (h, x, z) => { const c = Math.cos(h.ry), s = Math.sin(h.ry), dx = x - h.p[0], dz = z - h.p[2]; return [dx * c - dz * s, dx * s + dz * c]; };
 const fromHouse = (h, lx, lz) => { const c = Math.cos(h.ry), s = Math.sin(h.ry); return [h.p[0] + lx * c + lz * s, h.p[2] - lx * s + lz * c]; };
@@ -2680,6 +2908,17 @@ function makeRoom() {
   for (const x of [bx - 0.48, bx + 0.48]) box(0.75, 0.16, 0.42, x, 0.62, -4.4, plain(0xf2ecdc));
   box(2.1, 1.25, 0.1, bx, 0.625, -4.74, houseDarkWood); box(2.1, 0.7, 0.1, bx, 0.35, -2.28, houseDarkWood);
   for (const x of [bx - 1.02, bx + 1.02]) { box(0.1, 1.4, 0.12, x, 0.7, -4.73, houseFloor); box(0.1, 0.85, 0.12, x, 0.425, -2.28, houseFloor); }
+  // the chest by the bed
+  const iron = plain(0x3a3733, 0.6), kx = -0.45, kz = -4.48;
+  box(0.92, 0.36, 0.5, kx, 0.2, kz, houseFloor);
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.92, 20, 1, false, 0, Math.PI), houseFloor);
+  lid.rotation.z = Math.PI / 2; lid.position.set(kx, 0.39, kz); lid.scale.x = 0.75; lid.castShadow = lid.receiveShadow = true; g.add(lid);
+  for (const x of [kx - 0.34, kx + 0.34]) {
+    box(0.07, 0.38, 0.52, x, 0.2, kz, iron);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.262, 0.262, 0.07, 20, 1, false, 0, Math.PI), iron);
+    band.rotation.z = Math.PI / 2; band.position.set(x, 0.39, kz); band.scale.x = 0.75; g.add(band);
+  }
+  box(0.12, 0.14, 0.03, kx, 0.37, kz + 0.265, plain(0xb38b42, 0.5));
   // the desk, with the papers and a lamp, and its chair
   box(0.78, 0.06, 1.7, 2.79, 0.78, -2, houseDarkWood);
   for (const z of [-2.65, -1.35]) box(0.7, 0.75, 0.36, 2.8, 0.375, z, houseFloor);
@@ -2744,7 +2983,7 @@ function syncHouses() {
     if (overHouseBox(HOUSE.walls, lx, lz)) { const q = fromHouse(v, 0, 6.2); pos.set(q[0], terrainHeight(q[0], q[1]), q[1]); vel.set(0, 0, 0); }
   }
   showRoom();
-  if (uiOpen === 'house') renderPanels();
+  if (uiOpen === 'house' || uiOpen === 'chest') renderPanels();
 }
 function goInside(v, [lx, lz], facing) {
   const q = fromHouse(v, lx, lz);
@@ -2772,14 +3011,80 @@ const atDesk = () => {
   const [lx, lz] = toHouse(v, pos.x, pos.z);
   return Math.hypot(lx - HOUSE.desk[0], lz - HOUSE.desk[1]) < 1.7;
 };
+// --- lying in bed: { hid, at (the feet), ry }
+const bedSpot = (v, slot) => { const q = fromHouse(v, HOUSE.lie[slot], -2.62); return [q[0], v.p[1] + HOUSE.floor + 0.72, q[1]]; };
+const freeBedSpot = v => {                   // the place nearer to you, if nobody lies there
+  const taken = slot => { const q = bedSpot(v, slot); return net.playerList().some(o => o.net && o.net.ly && !o.net.dead && Math.hypot(o.net.p[0] - q[0], o.net.p[2] - q[2]) < 0.5); };
+  return [1, 0].find(slot => !taken(slot));
+};
+function lieDown(v) {
+  const slot = freeBedSpot(v);
+  if (slot === undefined) { toast('The bed is taken'); return; }
+  if (equipped) { if (reloading > 0) return; toggleEquip(); }
+  if (glassesUp) setGlasses(false);
+  if (tentHeld) holdTent(false);
+  crouching = false; aiming = false; keys.clear(); vel.set(0, 0, 0);
+  lying = { hid: v.id, at: bedSpot(v, slot), ry: v.ry + Math.PI };
+  yaw = lying.ry; pitch = 0.25;
+}
+function getUp() {
+  const v = currentHouse();
+  lying = null;
+  if (!v) return;
+  const q = fromHouse(v, -0.6, -3);
+  pos.set(q[0], v.p[1] + HOUSE.floor, q[1]); vel.set(0, 0, 0);
+}
+// --- the chest: for the owner and the guests who may wake up in the house
+const nearBox = (b, lx, lz) => Math.hypot(Math.max(b[0] - lx, 0, lx - b[1]), Math.max(b[2] - lz, 0, lz - b[3]));
+const atChest = () => {
+  const v = currentHouse();
+  if (!v || !v.sleep || combat.dead || lying) return false;
+  return nearBox(HOUSE.chest, ...toHouse(v, pos.x, pos.z)) < 1.1;
+};
+function renderChest() {
+  const v = currentHouse();
+  if (!v || !v.chest) return;
+  const me = townState.me;
+  const cells = (inv, size) => {
+    const l = Object.keys(inv).filter(k => inv[k] > 0);
+    let html = '';
+    for (let i = 0; i < Math.max(size, Math.ceil(l.length / 9) * 9); i++) html += l[i]
+      ? `<div class="slot full" data-item="${l[i]}" title="${(ITEMS[l[i]] || { name: l[i] }).name}"><img src="${itemIcon(l[i])}" alt="" draggable="false"><span class="count">${inv[l[i]] > 1 ? inv[l[i]] : ''}</span></div>` : '<div class="slot"></div>';
+    return html;
+  };
+  document.getElementById('chest-money').textContent = '$' + v.chest.money;
+  document.getElementById('chest-mine').textContent = `Your satchel · $${me.money}`;
+  document.getElementById('chest-grid').innerHTML = cells(v.chest.items, 27);
+  document.getElementById('chest-sat').innerHTML = cells(me.inv, 18);
+}
+for (const [el, put] of [['chest-grid', false], ['chest-sat', true]]) document.getElementById(el).addEventListener('click', e => {
+  const slot = e.target.closest('.slot.full');
+  if (slot) townSend({ t: 'chest', put, item: slot.dataset.item, count: e.shiftKey ? 1e6 : 1 });
+});
+const chestAmount = document.getElementById('chest-amount');
+document.getElementById('chest-form').addEventListener('submit', e => {
+  e.preventDefault();
+  const n = Math.floor(Number(chestAmount.value)), put = !e.submitter || e.submitter.dataset.put === '1';
+  if (!(n >= 1)) return;
+  townSend({ t: 'chest', put, money: n });
+  chestAmount.value = ''; chestAmount.blur();
+});
+chestAmount.addEventListener('input', () => { chestAmount.value = chestAmount.value.replace(/[^0-9]/g, ''); });
+chestAmount.addEventListener('keydown', e => { if (!['Escape', 'KeyQ', 'KeyE'].includes(e.code)) e.stopPropagation(); });
+chestAmount.addEventListener('keyup', e => e.stopPropagation());
+
 // what E does at a house: its door, from outside or inside, and the desk
 function houseAction() {
   const room = currentHouse();
   if (room) {
     const [lx, lz] = toHouse(room, pos.x, pos.z);
     if (Math.hypot(lx, lz - HOUSE.room[3]) < 1.4) return { label: 'Go outside', go: () => leaveHouse() };
-    if (atDesk()) return { label: 'House options', go: () => openPanel('house') };
-    return null;
+    const l = [];
+    if (atDesk()) l.push({ d: Math.hypot(lx - HOUSE.desk[0], lz - HOUSE.desk[1]) - 0.5, label: 'House options', go: () => openPanel('house') });
+    if (atChest()) l.push({ d: nearBox(HOUSE.chest, lx, lz), label: room.mine ? 'Open your chest' : 'Open the chest', go: () => openPanel('chest') });
+    const bed = nearBox(HOUSE.bed, lx, lz);
+    if (bed < 0.9) l.push({ d: bed + 0.3, label: freeBedSpot(room) === undefined ? 'The bed is taken' : 'Lie down on the bed', go: () => lieDown(room) });
+    return l.sort((a, b) => a.d - b.d)[0] || null;
   }
   for (const v of townState.houses) {
     const [lx, lz] = toHouse(v, pos.x, pos.z);
@@ -2806,7 +3111,7 @@ function renderHouse() {
   if (v.mine) {
     html += '<div class="shead">Allowed in</div>';
     html += v.guests.map(g => row(escapeHtml(g.name), `<button data-h="guest" data-g="${g.g}" data-on="${g.spawn ? 0 : 1}">${g.spawn ? 'Stop waking up here' : 'Let wake up here'}</button> <button data-h="remove" data-g="${g.g}">Remove</button>`,
-      `${g.on ? 'in town' : 'away'} · ${g.spawn ? 'may choose to wake up here' : 'may only visit'}`)).join('') || row('Nobody but you', '');
+      `${g.on ? 'in town' : 'away'} · ${g.spawn ? 'may wake up here and use the chest' : 'may only visit'}`)).join('') || row('Nobody but you', '');
     const free = net.playerList().filter(r => !v.guests.some(g => g.on === r.id));
     html += '<div class="shead">In town now</div>';
     html += free.map(r => row(escapeHtml(r.name), `<button data-h="allow" data-id="${escapeHtml(r.id)}">Allow in</button>`)).join('') || row('No one else to let in', '');
@@ -3005,7 +3310,7 @@ function syncHorses() {
   // the saddle we sit in was taken away, or the horse died under us
   if (riding && performance.now() - riding.since > 1500) {
     const d = townState.horses.find(x => x.id === riding.id);
-    if (!d || d.dead || d.rider !== net.id) getOff(false);
+    if (!d || d.dead || (riding.pass ? d.pass : d.rider) !== net.id) getOff(false);
   }
 }
 const horseHitList = () => {
@@ -3016,7 +3321,7 @@ const horseHitList = () => {
 function updateHorses(dt) {
   for (const h of horses.values()) {
     const d = h.data, g = h.group;
-    if (riding && riding.id === d.id) { g.position.copy(pos); g.rotation.y = riding.ry; }
+    if (riding && riding.id === d.id && !riding.pass) { g.position.copy(pos); g.rotation.y = riding.ry; }
     else if (d.rider && !d.dead) {
       const r = net.playerList().find(x => x.id === d.rider);
       if (r) { g.position.copy(r.group.position); g.rotation.y = r.group.rotation.y; }
@@ -3025,6 +3330,10 @@ function updateHorses(dt) {
       if (tmpV.distanceTo(g.position) > 4) g.position.copy(tmpV); else g.position.lerp(tmpV, Math.min(1, dt * 8));
       let a = d.ry - g.rotation.y; a = Math.atan2(Math.sin(a), Math.cos(a));
       g.rotation.y += a * Math.min(1, dt * 8);
+    }
+    if (d.pass && d.pass !== net.id && !d.dead) {     // whoever sits behind moves with the horse, not a step after it
+      const r = net.playerList().find(x => x.id === d.pass);
+      if (r && r.net && r.net.ps) { r.group.position.copy(g.position); r.group.rotation.y = g.rotation.y; }
     }
     // its speed along its heading, from how far it moved (works the same for every rider)
     let v = 0;
@@ -3040,10 +3349,11 @@ function updateHorses(dt) {
     animateHorse(h, dt, d.dead ? 0 : h.v);
   }
 }
-// riding: { id, ry, speed, back (S held from standing: walking backwards), since }
+// riding: { id, ry, speed, back (S held from standing: walking backwards), since, pass (sitting behind the rider) }
+const SEAT_BACK = 0.46;                    // m behind the saddle
 let riding = null;
-function getOn(h) {
-  riding = { id: h.data.id, ry: h.group.rotation.y, speed: 0, back: false, since: performance.now() };
+function getOn(h, pass = false) {
+  riding = { id: h.data.id, ry: h.group.rotation.y, speed: 0, back: false, since: performance.now(), pass };
   pos.copy(h.group.position); vel.set(0, 0, 0);
   if (tentHeld) holdTent(false);
   crouching = false;
@@ -3054,7 +3364,8 @@ function getOff(tellServer = true) {
   const r = riding, h = horses.get(r.id);
   riding = null;
   if (tellServer) townSend({ t: 'dismount', hid: r.id, at: [pos.x, pos.y, pos.z].map(v => Math.round(v * 1000) / 1000), ry: Math.round(r.ry * 1000) / 1000 });
-  if (h) { h.data.p = [pos.x, pos.y, pos.z]; h.data.ry = r.ry; h.data.rider = null; }
+  if (h && r.pass) h.data.pass = null;
+  else if (h && h.data.rider === net.id) { h.data.p = [pos.x, pos.y, pos.z]; h.data.ry = r.ry; h.data.rider = null; h.data.pass = null; }
   const c = Math.cos(r.ry), s = Math.sin(r.ry), hx = pos.x, hz = pos.z;
   for (const [ox, oz] of [[-c * 1.1, s * 1.1], [c * 1.1, -s * 1.1], [s * 2, c * 2], [-s * 2, -c * 2]]) {
     const x = hx + ox, z = hz + oz;
@@ -3064,9 +3375,27 @@ function getOff(tellServer = true) {
   pos.y = groundHeightAt(pos.x, pos.z);
   vel.set(0, 0, 0);
 }
+// H: your horse comes running
+let whistledAt = 0;
+function whistle() {
+  if (!joined || combat.dead || performance.now() - whistledAt < 1000) return;
+  whistledAt = performance.now();
+  sfx.whistle();
+  townSend({ t: 'whistle' });
+}
 // W gathers speed (kept when let go), S slows to a stop, S again from standing walks it backwards, A/D turn
+function followRider() {                    // sitting behind: go where the horse goes
+  const d = townState.horses.find(x => x.id === riding.id), o = d && net.playerList().find(x => x.id === d.rider);
+  if (!o) return;
+  const dry = Math.atan2(Math.sin(o.group.rotation.y - riding.ry), Math.cos(o.group.rotation.y - riding.ry));
+  riding.ry += dry;
+  if (!thirdPerson) yaw += dry;
+  pos.copy(o.group.position);
+  player.position.copy(pos); player.rotation.y = riding.ry;
+}
 function rideControl(dt) {
   const r = riding;
+  if (r.pass) { vel.set(0, 0, 0); return; }       // the rider steers
   const w = keys.has('KeyW') || keys.has('ArrowUp'), s = keys.has('KeyS') || keys.has('ArrowDown');
   const turn = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
   if (w && !s) { r.back = false; r.speed = Math.min(HORSE_MAX, Math.max(0, r.speed) + HORSE_ACC * dt); }
@@ -3102,7 +3431,7 @@ function seatAvatar(av) {
   const b = av.bones, g = av.group;
   g.updateMatrixWorld(true);
   const hips = g.worldToLocal(b.Hips.getWorldPosition(new THREE.Vector3()));
-  av.model.position.set(-hips.x, (horseTpl ? horseTpl.saddleY : 1.6) + 0.06 - hips.y, (horseTpl ? horseTpl.saddleZ : 0.12) - hips.z);
+  av.model.position.set(-hips.x, (horseTpl ? horseTpl.saddleY : 1.6) + 0.06 - hips.y, (horseTpl ? horseTpl.saddleZ : 0.12) + (av.behind ? SEAT_BACK : 0) - hips.z);
   av.model.updateMatrixWorld(true);
   const gq = g.getWorldQuaternion(new THREE.Quaternion());
   for (const k of ['LeftUpLeg', 'LeftLeg', 'RightUpLeg', 'RightLeg']) if (b[k] && b[SEAT_CHILD[k]]) aimBone(b[k], b[SEAT_CHILD[k]], SEAT_DIRS[k], gq);
@@ -3197,7 +3526,7 @@ document.getElementById('shop-body').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.dataset.buy) townSend({ t: 'buy', item: b.dataset.buy });
-  if (b.dataset.sell) townSend({ t: 'sell', item: 'eagle', n: b.dataset.sell === 'all' ? 1e6 : 1 });
+  if (b.dataset.sell) townSend({ t: 'sell', item: 'eagle', count: b.dataset.sell === 'all' ? 1e6 : 1 });
 });
 
 // ---------- Movement / physics ----------
@@ -3216,11 +3545,12 @@ function spawnPoint() {
 }
 const pos = new THREE.Vector3();   // feet position
 let inHouse = null;                // the id of the house you're inside
+let lying = null;                  // lying in its bed (see lieDown)
 function respawn() {
   const tent = townState.tents.find(t => t.owner === net.id);
   const home = !tent && townState.houses.find(h => h.home);
   const wasInside = inHouse;
-  inHouse = null;
+  inHouse = null; lying = null;
   if (wasInside) showRoom();         // died indoors: the house shows its outside again
   if (home) {                       // no tent: wake up next to the bed, in your house (or the one you chose as a guest)
     goInside(home, [-0.5 + rand(-0.3, 0.3), -3 + rand(-0.5, 0.5)], home.ry + Math.PI);
@@ -3244,7 +3574,10 @@ function overlaps(o, x, z) {
 }
 function groundHeightAt(x, z) {
   const room = currentHouse();
-  if (room) return room.p[1] + HOUSE.floor;
+  if (room) {
+    const [lx, lz] = toHouse(room, x, z), f = room.p[1] + HOUSE.floor;
+    return HOUSE.furniture.reduce((h, b) => (overHouseBox(b, lx, lz) && pos.y + STEP >= f + b[4] ? Math.max(h, f + b[4]) : h), f);
+  }
   let h = terrainHeight(x, z);
   for (const v of townState.houses) for (const [lx, lz] of [toHouse(v, x, z)]) for (const b of HOUSE.solids) {
     if (overHouseBox(b, lx, lz) && pos.y + STEP >= v.p[1] + b[4]) h = Math.max(h, v.p[1] + b[4]);
@@ -3256,7 +3589,7 @@ function blocked(x, z) {
   const room = currentHouse();
   if (room) {                       // inside: the room's walls and furniture
     const [lx, lz] = toHouse(room, x, z), R = HOUSE.room;
-    return lx - PLAYER_R < R[0] || lx + PLAYER_R > R[1] || lz - PLAYER_R < R[2] || lz + PLAYER_R > R[3] || HOUSE.furniture.some(b => overHouseBox(b, lx, lz));
+    return lx - PLAYER_R < R[0] || lx + PLAYER_R > R[1] || lz - PLAYER_R < R[2] || lz + PLAYER_R > R[3] || HOUSE.furniture.some(b => room.p[1] + HOUSE.floor + b[4] > pos.y + STEP && overHouseBox(b, lx, lz));
   }
   for (const v of townState.houses) {
     const [lx, lz] = toHouse(v, x, z);
@@ -3324,11 +3657,21 @@ function updateCharacter(dt, hSpeed) {
     const tw = yaw - riding.ry;
     rig.twist = Math.max(-1.5, Math.min(1.5, Math.atan2(Math.sin(tw), Math.cos(tw))));
     rig.look = thirdPerson ? 0 : 1;
-    rig.seat = true;
+    rig.seat = true; rig.behind = !!riding.pass; rig.hat.visible = !!townState.me.hat; player.rotation.x = 0;
     animateAvatar(rig, dt, { yaw, pitch, aimT, recoil, reloadT, tw: rig.twist, lk: rig.look });
     return;
   }
   rig.seat = false;
+  rig.hat.visible = !lying && !!townState.me.hat;
+  player.rotation.x = lying ? Math.PI / 2 : 0;
+  if (lying) {                          // on their back, head on the pillow
+    setAnim(rig, 'idle', 0.22);
+    rig.actions.idle.timeScale = rig.timeScale = 1;
+    player.rotation.y = lying.ry;
+    rig.twist = rig.look = 0;
+    animateAvatar(rig, dt, { yaw, pitch: 0, aimT: 0, recoil: 0, reloadT: 0 });
+    return;
+  }
   let state;
   if (!grounded) state = 'jump';
   else if (aimPose) {
@@ -3371,6 +3714,8 @@ const camTarget = new THREE.Vector3();
 function update(dt, time) {
   const fwd = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0);
   const strafe = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
+  if (lying && (inHouse !== lying.hid || combat.dead)) lying = null;
+  if (lying && (fwd || strafe || keys.has('Space'))) { getUp(); keys.delete('Space'); }
   const wantSprint = !riding && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && (fwd >= 0 || thirdPerson) && (fwd !== 0 || strafe !== 0) && !aiming && !(glassesUp && zooming) && canSprint();   // forward, sideways or diagonal; in 3rd person any way
   if (wantSprint && crouching) { crouching = false; sfx.crouch(); }
   const speed = glassesUp && zooming ? CROUCH : aiming ? AIM_WALK : crouching ? CROUCH : wantSprint ? SPRINT : WALK;
@@ -3405,6 +3750,8 @@ function update(dt, time) {
   // Vertical: snap to ground when walking (incl. down slopes and steps)
   const wasGrounded = grounded, fallSpeed = -vel.y;
   pos.y += vel.y * dt;
+  const under = currentHouse();                 // indoors your head stops at the beams
+  if (under && vel.y > 0 && pos.y > under.p[1] + HOUSE.floor + HOUSE.ceiling - 0.16 - 1.9) { pos.y = under.p[1] + HOUSE.floor + HOUSE.ceiling - 0.16 - 1.9; vel.y = 0; }
   const ground = groundHeightAt(pos.x, pos.z);
   if (pos.y <= ground || (grounded && vel.y <= 0 && pos.y - ground < 0.4)) {
     pos.y = ground; vel.y = 0; grounded = true;
@@ -3463,22 +3810,26 @@ function update(dt, time) {
     if (flashTime <= 0) flash.visible = false;
   }
 
+  if (lying) { pos.fromArray(lying.at); vel.set(0, 0, 0); grounded = true; crouching = false; }
+
   // Character + cameras
   player.position.copy(pos);
   player.visible = tp && rig.ready;
-  fpHat.visible = !tp;
+  fpHat.visible = !tp && !lying && !!townState.me.hat;
   updateCharacter(dt, hSpeed);
   if (rig.ready) net.update(dt);
+  if (riding && riding.pass) followRider();
   updateCombat();
-  crosshair.style.display = !looking && (!thirdPerson || aiming) ? 'block' : 'none';
+  crosshair.style.display = !looking && equipped && (!thirdPerson || aiming) ? 'block' : 'none';
 
   const seatUp = riding && horseTpl ? horseTpl.saddleY - 0.9 : 0;       // in the saddle the eyes are that much higher
   const eyeH = EYE_H - 0.7 * crouchT + seatUp;
   if (tp) {
     camTarget.set(pos.x, pos.y + 1.55 - 0.5 * crouchT + seatUp, pos.z);
     const shoulder = 0.35 + 0.25 * aimT;
-    camTarget.addScaledVector(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), equipped ? shoulder : 0);
-    const dist = 4.2 - (equipped ? 1.2 : 0) - 0.9 * aimT + (riding ? 1.6 : 0);
+    if (lying) camTarget.set(pos.x + Math.sin(lying.ry) * 0.9, pos.y + 0.35, pos.z + Math.cos(lying.ry) * 0.9);
+    camTarget.addScaledVector(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)), lying ? 0 : shoulder);       // over the right shoulder, gun or no gun
+    const dist = (lying ? 4.2 : 3) - 0.9 * aimT + (riding ? 1.6 : 0);
     camera.position.set(
       camTarget.x + Math.sin(yaw) * Math.cos(pitch) * dist,
       camTarget.y - Math.sin(pitch) * dist,
@@ -3497,6 +3848,8 @@ function update(dt, time) {
     fpGun.visible = false;
   } else {
     camera.position.set(pos.x, pos.y + eyeH + bob, pos.z);
+    if (lying) camera.position.set(pos.x + Math.sin(lying.ry) * 1.62, pos.y + 0.2, pos.z + Math.cos(lying.ry) * 1.62);
+    if (riding && riding.pass) camera.position.set(pos.x + Math.sin(riding.ry) * SEAT_BACK, pos.y + eyeH + 0.12, pos.z + Math.cos(riding.ry) * SEAT_BACK);
     camera.rotation.set(pitch, yaw, Math.sin(bobT * 0.5) * 0.006 * walkAmt);
     // View model: draw from below, sway with steps, come to the sights when aiming, tip up to reload
     const draw = 1 - equipT, sway = 1 - aimT * 0.85;
@@ -3510,6 +3863,7 @@ function update(dt, time) {
   }
 
   // Sun + shadows follow the player
+  shadowOnly = joined && rig.ready && !player.visible ? player : null;
   sun.position.copy(pos).addScaledVector(sunDir, 150);
   sun.target.position.copy(pos);
   sky.position.copy(camera.position);
@@ -3553,6 +3907,8 @@ function update(dt, time) {
   }
 
   // Dust puffs
+  if (joined && grounded && !lying && bleedsFreely()) bleedTrail(player, pos.x, pos.y, pos.z);
+  updateBlood();
   for (let i = particles.length - 1; i >= 0; i--) {
     const p = particles[i];
     p.life += dt;
@@ -3586,6 +3942,7 @@ function refreshShootTargets() {
   });
 }
 refreshShootTargets();
+drawNotices();
 nameInput.value = net.name;      // the suggested western name, ready to accept or change
 // the full lists of names live in assets/man-names.txt and assets/women-names.txt (the short lists above are the fallback)
 Promise.all(['assets/man-names.txt', 'assets/women-names.txt'].map(f => fetch(f).then(r => (r.ok ? r.text() : '')).catch(() => '')))
