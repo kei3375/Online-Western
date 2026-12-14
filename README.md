@@ -263,9 +263,11 @@ The game also runs with `python -m http.server 8123`, but then multiplayer cover
 - **Game folder:** `/home/ubuntu/online-western`, a clone of this repository (plus `node_modules/ws`).
 - **Node.js:** v12 from the Ubuntu repository, so the server code must avoid `?.` and `??`.
 - **systemd service:** `online-western.service`
-  - runs as the `ubuntu` user, with permission to use port 80 (`CAP_NET_BIND_SERVICE`);
+  - runs as the `server` user, made only for this: no login, no home, no sudo; its one privilege is using port 80 (`CAP_NET_BIND_SERVICE`);
+  - sees the game folder read-only (as `/opt/online-western`) and nothing else in `/home`; the only place on disk it can keep anything is `/var/lib/online-western`;
   - starts at boot and restarts after a crash;
-  - the port is set by `Environment=PORT=80`.
+  - the port is set by `Environment=PORT=80`, the save file by `Environment=SAVE_FILE=...`.
+- **Saved players:** `/var/lib/online-western/players.json` (only `server` and root can read it). To copy it: `sudo cp /var/lib/online-western/players.json ~/backups/`
 - **Old test server:** `testserver.service` (Python, page from `/root/test`) is **stopped and disabled**, but nothing was deleted. Restoring it first requires moving the game off port 80:
   ```
   sudo systemctl enable --now testserver.service
